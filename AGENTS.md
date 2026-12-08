@@ -4,9 +4,9 @@ Instructions from @CONTRIBUTING.md SHALL be followed very strictly.
 
 ## Writing style
 
-Applies to agent instructions (just CONTRIBUTING.md for now).
+Applies to agent instructions.
 
 Prose must describe the correct state of the artifact rather than commanding the reader.
-Imperative "you must" and "do not" constructions are avoided in favor of declarative phrasing with
-gerund or verbal-noun subjects (e.g. "copying X word-to-word must be avoided" rather than "do not
-copy X word-to-word").
+Reader-addressed imperatives ("you must", "do not", bare imperatives) must be avoided in favor of
+deontic "must be" with a gerund or verbal-noun subject (e.g. "modifying the backup must be
+avoided" rather than "do not modify the backup").
