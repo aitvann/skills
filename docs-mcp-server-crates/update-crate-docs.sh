@@ -45,7 +45,7 @@ Arguments:
 
 docs-mcp-server flags (after --):
   Forwarded unchanged to each per-crate
-  `docs-mcp-server scrape <crate> file://<json> --version <ver> ...` call.
+  `docs-mcp-server scrape cargo_crates__<crate> file://<json> --version <ver> ...` call.
   Examples:
     --replace        Rebuild a library version that already exists
     --quiet          Disable all logging except errors
@@ -82,7 +82,7 @@ What the script does:
        - indexes it (a scrape failing with "already exists" is treated as
          success: that crate version is already indexed)
            DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS=<root>/target/doc \
-           docs-mcp-server scrape <crate> file://<root>/target/doc/<crate>.json \
+           docs-mcp-server scrape cargo_crates__<crate> file://<root>/target/doc/<crate>.json \
                --version <crate_version> <flags after ->
 EOF
 }
@@ -273,7 +273,7 @@ for f in "${doc_files[@]}"; do
     total_size=$((total_size + size))
     cn=$(basename "$f" .json)
     cv=$(jq --raw-output .crate_version "$f")
-    if is_indexed "${cn}:${cv}"; then
+    if is_indexed "cargo_crates__${cn}:${cv}"; then
         # Already indexed: ~1s to check
         total_estimate_seconds=$((total_estimate_seconds + 1))
     else
@@ -299,7 +299,7 @@ for f in "${doc_files[@]}"; do
     scrape_output=$(DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS="$docs_path" \
         docs-mcp-server \
         scrape \
-        "${crate_name}" \
+        "cargo_crates__${crate_name}" \
         "file://${f}" \
         --version \
         "${crate_version}" \

@@ -24,4 +24,4 @@ skills add aitvann/skills --list
 
 ## TODO
 
-- [ ] `docs-mcp-server-crates`: use `cargo_crates__` prefix when adding create as a library.
+- [x] `docs-mcp-server-crates`: use `cargo_crates__` prefix when adding create as a library.

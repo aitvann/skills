@@ -28,6 +28,10 @@ The skill's script `./update-crate-docs.sh` must be run directly, no need to rea
 populates `docs_mcp_server` with up-to-date docs for every crate dependency of the current
 workspace.
 
+Crates are indexed under the library name `cargo_crates__<crate>` (e.g. `cargo_crates__tokio`
+for the crate `tokio`); that name must be used when querying `docs_mcp_server` for a crate's
+documentation.
+
 Redirecting its output must be avoided: the output is short and very informative. It prints new
 crates added to `docs_mcp_server` (crates that were scraped previously are not printed).
 
