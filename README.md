@@ -19,8 +19,9 @@ skills add aitvann/skills --list
 
 ## Skills
 
-- [docs-mcp-server-crates](docs-mcp-server-crates/) -- fetches up-to-date API documentation for
-  the Rust crates your project depends on into `docs_mcp_server`.
+- [docs-mcp-server-crates](docs-mcp-server-crates/) -- keeps the `docs_mcp_server` documentation
+  database in sync with the project's Rust dependencies and describes how to search it for a
+  crate's API documentation.
 
 ## TODO
 
