@@ -33,9 +33,10 @@ Arguments:
       Delimiter. Everything after it is passed verbatim as extra flags to
       every `docs-mcp-server scrape` invocation (see below).
   -v, --verbose
-      Repeatable (also accepted as -vv and -vvv). Controls output verbosity. At all levels the script
-      prints the crate count before the scrape loop, and
-      "Scraped <crate>:<version>" for every newly scraped crate:
+      Repeatable (also accepted as -vv and -vvv). Controls output verbosity. At all levels the
+      script prints "[<n>/<total>]" before each crate and "Scraped <crate>:<version>" for every
+      crate, whether newly scraped or already indexed; with -v a "Scraping <crate>:<version>"
+      line (carrying the count) is shown before each scrape:
         (none)  errors only; cargo doc and docs-mcp-server receive --quiet
         -v      the script's progress messages are shown
         -vv     normal output of the commands run is shown
@@ -242,8 +243,9 @@ shopt -s nullglob
 doc_files=("${docs_path}/"*.json)
 shopt -u nullglob
 
-# Scrape rate: ~5 MB per 5 min = ~17 KB/s
-readonly SCRAPE_RATE_KB_PER_S=17
+# Scrape rate: measured at ~8.2 KB/s (82.3 MB in 2h 51m 41s); rounded down to 8 so the
+# estimate errs on the safe side.
+readonly SCRAPE_RATE_KB_PER_S=8
 
 # Get already-indexed crate:version pairs from docs-mcp-server and load them
 # into an associative set. Each lookup below is then O(1) instead of a linear
@@ -291,8 +293,11 @@ for f in "${doc_files[@]}"; do
 
     file_size=$(stat -c %s "$f")
     scrape_index=$((scrape_index + 1))
+    # The count is printed with a trailing space and no newline: the Scraping line
+    # (verbose) or the Scraped line completes it on the same line.
+    printf '[%d/%d] ' "$scrape_index" "$total_crates"
     if [[ "$verbose" -ge 1 ]]; then
-        echo "Scraping (${scrape_index}/${total_crates}) ${crate_name}:${crate_version} ($(format_size "$file_size"))"
+        printf 'Scraping %s:%s (%s)\n' "$crate_name" "$crate_version" "$(format_size "$file_size")"
     fi
 
     scrape_rc=0
@@ -307,20 +312,19 @@ for f in "${doc_files[@]}"; do
         "${docs_mcp_flags[@]}" 2>&1) || scrape_rc=$?
 
     if [[ "$scrape_rc" -ne 0 && "$scrape_output" != *"already exists"* ]]; then
+        # Terminate the dangling count when the Scraping line was not printed.
+        [[ "$verbose" -ge 1 ]] || printf '\n'
         printf '%s\n' "$scrape_output" >&2
         echo "Error: failed to scrape ${crate_name}" >&2
         continue
     fi
 
-    if [[ "$verbose" -ge 2 && -n "$scrape_output" ]]; then
+    # A scrape failing with "already exists" is a success: the crate version is
+    # already indexed, so it is reported like a fresh scrape. Its error output is
+    # not shown.
+    if [[ "$verbose" -ge 2 && "$scrape_rc" -eq 0 && -n "$scrape_output" ]]; then
         printf '%s\n' "$scrape_output"
     fi
 
-    if [[ "$scrape_rc" -ne 0 ]]; then
-        if [[ "$verbose" -ge 1 ]]; then
-            echo "Crate ${crate_name} already indexed; skipping. To rebuild it, scrape again with -- --replace"
-        fi
-    else
-        echo "Scraped ${crate_name}:${crate_version} ($(format_size "$file_size"))"
-    fi
+    echo "Scraped ${crate_name}:${crate_version} ($(format_size "$file_size"))"
 done

@@ -39,8 +39,8 @@ To update the database with up-to-date documentation the following snippet must 
 The skill's script must be run directly, no need to read it first. It populates `docs_mcp_server`
 with up-to-date docs for every crate dependency of the current workspace.
 
-Redirecting its output must be avoided: the output is short and very informative. It prints new
-crates added to `docs_mcp_server` (crates that were scraped previously are not printed).
+Redirecting its output must be avoided: the output is short and very informative. It prints a
+`Scraped <crate>:<version>` line for every crate, whether newly scraped or already indexed.
 
 Documentation for a needed crate that is still missing from `docs_mcp_server` after the run must
 be reported to the user immediately.
