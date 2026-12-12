@@ -26,3 +26,5 @@ skills add aitvann/skills --list
 ## TODO
 
 - [x] `docs-mcp-server-crates`: use `cargo_crates__` prefix when adding create as a library.
+- [x] `docs-mcp-server-crates`: rescrape failed crates
+- [ ] `docs-mcp-server-crates`: let override `SCRAPE_RATE_KB_PER_S` from outside
