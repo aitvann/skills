@@ -22,9 +22,12 @@ skills add aitvann/skills --list
 - [docs-mcp-server-crates](docs-mcp-server-crates/) -- keeps the `docs_mcp_server` documentation
   database in sync with the project's Rust dependencies and describes how to search it for a
   crate's API documentation.
+- [shell-scripting](shell-scripting/) -- conventions for writing shell scripts.
 
 ## TODO
 
-- [x] `docs-mcp-server-crates`: use `cargo_crates__` prefix when adding create as a library.
-- [x] `docs-mcp-server-crates`: rescrape failed crates
-- [ ] `docs-mcp-server-crates`: let override `SCRAPE_RATE_KB_PER_S` from outside
+- [x] `docs-mcp-server-crates`: use `cargo_crates__` prefix when adding create as a library;
+- [x] `docs-mcp-server-crates`: re-scrape failed crates;
+- [ ] `docs-mcp-server-crates`: let override `SCRAPE_RATE_KB_PER_S` from outside;
+- [ ] `docs-mcp-server-crates`: output elapsed scrape time for every crate;
+- [ ] `docs-mcp-server-crates`: parallel scrape (up to 3 at a time).
