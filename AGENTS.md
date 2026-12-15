@@ -2,12 +2,6 @@ Guidance for AI agents working in this repository.
 
 Instructions from @CONTRIBUTING.md SHALL be followed very strictly.
 
-## Agent memory
-
-@AGENT_MEMORY.md holds durable notes for agents working in this repository (tested procedures,
-environment specifics). It must be read at the start of a task, and new durable knowledge must be
-recorded in it.
-
 ## Writing style
 
 Applies to agent instructions.
