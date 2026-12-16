@@ -22,6 +22,9 @@ skills add aitvann/skills --list
 - [docs-mcp-server-crates](docs-mcp-server-crates/) -- keeps the `docs_mcp_server` documentation
   database in sync with the project's Rust dependencies and describes how to search it for a
   crate's API documentation.
+- [project-libraries](project-libraries/) -- describes how to search the `docs_mcp_server`
+  document store for the API documentation of the project's third-party libraries, which are
+  listed in `docs-mcp-server-libraries.toml`.
 - [shell-scripting](shell-scripting/) -- conventions for writing shell scripts.
 
 ## TODO

@@ -26,6 +26,7 @@
 
           # Agent tools
           python3
+          dasel
         ];
       in {
         devShells.default = pkgs.mkShell {
