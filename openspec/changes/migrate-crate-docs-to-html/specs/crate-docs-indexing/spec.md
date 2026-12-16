@@ -184,8 +184,9 @@ of the form
 - **WHEN** the estimated time is computed
 - **THEN** each already-indexed crate (its `cargo_crates__<crate>:<version>`
   pair present in the indexed set) contributes 1 second, and every other
-  crate contributes `size_KiB / 8` seconds, where 8 is the
-  `SCRAPE_RATE_KB_PER_S` constant
+  crate contributes `size_KiB / SCRAPE_RATE_KB_PER_S` seconds, where
+  `SCRAPE_RATE_KB_PER_S` defaults to 50 and can be overridden from the
+  environment (a non-positive-integer value is rejected with an error)
 
 #### Scenario: docs-mcp-server list unavailable
 

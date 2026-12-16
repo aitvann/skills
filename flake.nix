@@ -23,6 +23,9 @@
 
           nixd
           alejandra
+
+          # Agent tools
+          python3
         ];
       in {
         devShells.default = pkgs.mkShell {

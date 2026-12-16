@@ -54,6 +54,10 @@ docs-mcp-server flags (after --):
     --max-pages N    Limit the number of pages scraped per crate
     --store-path P   Use a custom document store directory
 
+Environment:
+  SCRAPE_RATE_KB_PER_S
+      Scrape rate in KB/s used for the time estimate (default: 50).
+
 What the script does:
   1. Finds the project root by walking up from the current directory looking
      for flake.nix, shell.nix, Cargo.toml or .git (falls back to the current
@@ -157,6 +161,15 @@ fi
 
 docs_path="${root}/target/doc"
 
+# Scrape rate: measured at ~51.3 KB/s (174.0 MB in 57m 50s); rounded down to 50 so the
+# estimate errs on the safe side. Overridable from the environment.
+: "${SCRAPE_RATE_KB_PER_S:=50}"
+[[ $SCRAPE_RATE_KB_PER_S =~ ^[1-9][0-9]*$ ]] || {
+    echo "Error: SCRAPE_RATE_KB_PER_S must be a positive integer (got: ${SCRAPE_RATE_KB_PER_S})" >&2
+    exit 1
+}
+readonly SCRAPE_RATE_KB_PER_S
+
 # `cargo doc` does not create doc/ if build artifacts already exist
 mkdir -p "${docs_path}"
 
@@ -201,10 +214,6 @@ format_duration() {
 shopt -s nullglob
 doc_dirs=("${docs_path}/"*/)
 shopt -u nullglob
-
-# Scrape rate: measured at ~8.2 KB/s (82.3 MB in 2h 51m 41s); rounded down to 8 so the
-# estimate errs on the safe side.
-readonly SCRAPE_RATE_KB_PER_S=8
 
 # Get already-indexed crate:version pairs and their statuses from docs-mcp-server
 # and load them into an associative set. Each lookup below is then O(1) instead
