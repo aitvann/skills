@@ -1,0 +1,12 @@
+# Libraries of this project whose documentation is indexed into docs_mcp_server.
+# Each entry: name (the library name used for searching), description, url (scraped).
+
+[[libraries]]
+name = "dasel"
+description = "Query and modify data structures (TOML, JSON, YAML, ...) from the command line"
+url = "https://daseldocs.tomwright.me/"
+
+[[libraries]]
+name = "jq"
+description = "Command-line JSON processor"
+url = "https://jqlang.org/manual/"
