@@ -185,7 +185,7 @@ of the form
 - **THEN** each already-indexed crate (its `cargo_crates__<crate>:<version>`
   pair present in the indexed set) contributes 1 second, and every other
   crate contributes `size_KiB / SCRAPE_RATE_KB_PER_S` seconds, where
-  `SCRAPE_RATE_KB_PER_S` defaults to 50 and can be overridden from the
+  `SCRAPE_RATE_KB_PER_S` defaults to 20 and can be overridden from the
   environment (a non-positive-integer value is rejected with an error)
 
 #### Scenario: docs-mcp-server list unavailable
