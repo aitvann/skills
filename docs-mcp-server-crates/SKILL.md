@@ -40,7 +40,8 @@ The skill's script must be run directly, no need to read it first. It populates 
 with up-to-date docs for every crate dependency of the current workspace.
 
 Redirecting its output must be avoided: the output is short and very informative. It prints a
-`Scraped <crate>:<version>` line for every crate, whether newly scraped or already indexed.
+`Scraped <crate>:<version> (<size>), took <duration>` line for every crate, whether newly scraped or
+already indexed, the duration being the time that particular scrape took.
 
 Documentation for a needed crate that is still missing from `docs_mcp_server` after the run must
 be reported to the user immediately.

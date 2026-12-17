@@ -31,11 +31,11 @@ Arguments:
       every `docs-mcp-server scrape` invocation (see below).
   -v, --verbose
       Repeatable (also accepted as -vv and -vvv). Controls output verbosity. The default level
-      (none) reports only newly-scraped crates: a "[<n>/<total>] Scraped <crate>:<version>" line
-      is printed for each crate that was not already indexed, and a crate that is already indexed
-      produces no output at all. At -v and above every crate is reported, whether newly scraped or
-      already indexed, and with -v a "Scraping <crate>:<version>" line (carrying the count) is
-      shown before each scrape:
+      (none) reports only newly-scraped crates: a "[<n>/<total>] Scraped <crate>:<version>
+      (<size>), took <duration>" line is printed for each crate that was not already indexed, and
+      a crate that is already indexed produces no output at all. At -v and above every crate is
+      reported, whether newly scraped or already indexed, and with -v a "Scraping <crate>:<version>"
+      line (carrying the count) is shown before each scrape:
         (none)  only newly-scraped crates are reported; already-indexed crates print nothing;
                 cargo doc and docs-mcp-server receive --quiet
         -v      every crate is reported; the script's progress messages are shown
@@ -298,6 +298,8 @@ for d in "${doc_dirs[@]}"; do
         fi
     fi
 
+    # The elapsed time of this scrape is reported with the Scraped line below.
+    scrape_started_at=$SECONDS
     scrape_rc=0
     scrape_output=$(DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS="$docs_path" \
         docs-mcp-server \
@@ -310,6 +312,7 @@ for d in "${doc_dirs[@]}"; do
         "${verbosity_args[@]}" \
         "${rescrape_flags[@]}" \
         "${docs_mcp_flags[@]}" 2>&1) || scrape_rc=$?
+    scrape_seconds=$((SECONDS - scrape_started_at))
 
     if [[ "$scrape_rc" -ne 0 && "$scrape_output" != *"already exists"* ]]; then
         # Real failure: print the buffered count prefix (if not already shown)
@@ -336,5 +339,5 @@ for d in "${doc_dirs[@]}"; do
 
     # Print the buffered count prefix (if not already shown) and the Scraped line.
     [[ "$verbose" -ge 1 ]] || printf '%s' "$count_prefix"
-    echo "Scraped ${crate_name}:${crate_version} ($(format_size $((file_size * 1024))))"
+    echo "Scraped ${crate_name}:${crate_version} ($(format_size $((file_size * 1024)))), took $(format_duration "$scrape_seconds")"
 done

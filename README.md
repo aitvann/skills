@@ -32,5 +32,5 @@ skills add aitvann/skills --list
 - [x] `docs-mcp-server-crates`: use `cargo_crates__` prefix when adding create as a library;
 - [x] `docs-mcp-server-crates`: re-scrape failed crates;
 - [x] `docs-mcp-server-crates`: let override `SCRAPE_RATE_KB_PER_S` from outside;
-- [ ] `docs-mcp-server-crates`: output elapsed scrape time for every crate;
+- [x] `docs-mcp-server-crates`: output elapsed scrape time for every crate;
 - [ ] `docs-mcp-server-crates`: parallel scrape (up to 3 at a time).

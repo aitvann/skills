@@ -1,4 +1,4 @@
-# Spec Delta
+# crate-docs-indexing Specification
 
 ## Purpose
 
@@ -7,7 +7,7 @@ builds Rust crate documentation as HTML with stable `cargo doc`, discovers the
 per-crate doc directories, and indexes each crate into the `docs-mcp-server`
 store under the `cargo_crates__<crate>` name.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Project root resolution
 
@@ -139,16 +139,18 @@ For each crate, the script SHALL run
 #### Scenario: Successful scrape
 
 - **WHEN** the scrape invocation for a crate exits 0
-- **THEN** the script prints `Scraped <crate>:<version> (<size>)` for that
-  crate and moves on to the next one
+- **THEN** the script prints
+  `Scraped <crate>:<version> (<size>), took <duration>` for that crate,
+  `<duration>` being the wall-clock time the scrape invocation took, and
+  moves on to the next one
 
 #### Scenario: Scrape reports already exists
 
 - **WHEN** the scrape invocation fails and its output contains
   "already exists"
 - **THEN** the failure is treated as success and no error is printed; the
-  crate is reported as `Scraped <crate>:<version> (<size>)` at verbosity 1
-  and above, and produces no output at all at verbosity 0
+  crate is reported as `Scraped <crate>:<version> (<size>), took <duration>`
+  at verbosity 1 and above, and produces no output at all at verbosity 0
 
 #### Scenario: Scrape fails for another reason
 
@@ -197,12 +199,12 @@ of the form
 ### Requirement: Progress output and verbosity
 
 The script SHALL print `[<n>/<total>] ` (trailing space, no newline) before a
-crate and `Scraped <crate>:<version> (<size>)` for it. At verbosity 0 only
-newly-scraped crates are reported: a crate whose scrape reports "already
-exists" (its `cargo_crates__<crate>:<version>` pair is already indexed)
-produces no output at all. At verbosity 1 and above every crate is reported,
-whether newly scraped or already indexed. The `-v`, `-vv`, `-vvv`, and
-`--verbose` forms SHALL be repeatable and cumulative.
+crate and `Scraped <crate>:<version> (<size>), took <duration>` for it. At
+verbosity 0 only newly-scraped crates are reported: a crate whose scrape
+reports "already exists" (its `cargo_crates__<crate>:<version>` pair is
+already indexed) produces no output at all. At verbosity 1 and above every
+crate is reported, whether newly scraped or already indexed. The `-v`, `-vv`,
+`-vvv`, and `--verbose` forms SHALL be repeatable and cumulative.
 
 #### Scenario: Default verbosity
 
