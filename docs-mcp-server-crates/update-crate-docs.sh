@@ -243,6 +243,110 @@ format_duration() {
     printf '%s\n' "${parts[*]}"
 }
 
+# Extract the version from a rustdoc index.html: the text of the first
+# <span class="version">…</span> element. Prints nothing when the element is
+# absent; grep's non-zero exit is swallowed so `set -e` does not abort.
+extract_version() {
+    grep -o '<span class="version">[^<]*</span>' "$1" | head -n1 |
+        sed -e 's/<span class="version">//' -e 's/<\/span>//' || true
+}
+
+# Scrape one library's HTML doc directory into the docs-mcp-server store and
+# report the result. Shared by the workspace crates and the standard library,
+# so the scrape/report logic exists once.
+#   $1  library name (the part after cargo_crates__, e.g. tokio or std)
+#   $2  doc directory (the directory containing index.html)
+#   $3  directory the scraper may access, i.e. the value of
+#       DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS
+#   $4  count prefix printed before the report lines ("" for none, as for std)
+# A scrape failing with "already exists" means the version is already indexed
+# and is treated as success. Returns non-zero only on a real failure or a
+# missing version.
+scrape_library() {
+    local lib_name="$1"
+    local doc_dir="${2%/}"
+    local allowed_roots="$3"
+    local count_prefix="$4"
+    local version size
+    version="$(extract_version "${doc_dir}/index.html")"
+    size=$(du -sk "$doc_dir" | awk '{print $1}')
+
+    if [[ -z "$version" ]]; then
+        [[ -n "$count_prefix" ]] && printf '%s\n' "$count_prefix"
+        echo "Error: no version found in ${doc_dir}/index.html" >&2
+        return 1
+    fi
+
+    if [[ "$verbose" -ge 1 ]]; then
+        printf '%s' "$count_prefix"
+        printf 'Scraping %s:%s (%s)\n' "$lib_name" "$version" "$(format_size $((size * 1024)))"
+    fi
+
+    # A version whose indexed status is "failed" is rescraped with --replace,
+    # and the reason for the rescrape is printed.
+    local rescrape_flags=()
+    if is_indexed "cargo_crates__${lib_name}:${version}" &&
+        [[ "${indexed_status[cargo_crates__${lib_name}:${version}]}" == "failed" ]]; then
+        rescrape_flags=(--replace)
+        if [[ "$verbose" -ge 1 ]]; then
+            printf 'Rescraping %s:%s (%s), the indexed status is "failed"\n' \
+                "$lib_name" "$version" "$(format_size $((size * 1024)))"
+        else
+            printf '%s' "$count_prefix"
+            printf 'Rescraping %s:%s (%s), the indexed status is "failed"\n' \
+                "$lib_name" "$version" "$(format_size $((size * 1024)))"
+        fi
+    fi
+
+    local started rc output seconds
+    started=$SECONDS
+    rc=0
+    output=$(DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS="$allowed_roots" \
+        docs-mcp-server \
+        scrape \
+        "cargo_crates__${lib_name}" \
+        "file://${doc_dir}" \
+        --version \
+        "$version" \
+        --exclude-pattern '/^$/' \
+        "${verbosity_args[@]}" \
+        "${rescrape_flags[@]}" \
+        "${docs_mcp_flags[@]}" 2>&1) || rc=$?
+    seconds=$((SECONDS - started))
+
+    if [[ "$rc" -ne 0 && "$output" != *"already exists"* ]]; then
+        # Real failure: flush the buffered count prefix (if not already shown)
+        # to terminate the line, then the error.
+        if [[ -n "$count_prefix" ]]; then
+            [[ "$verbose" -ge 1 ]] || printf '%s' "$count_prefix"
+            printf '\n'
+        fi
+        printf '%s\n' "$output" >&2
+        echo "Error: failed to scrape ${lib_name}" >&2
+        return 1
+    fi
+
+    # At -vv and above the captured output is shown whatever the exit status:
+    # an "already exists" result is a success for the script, but its output is
+    # still reported at this verbosity.
+    if [[ "$verbose" -ge 2 && -n "$output" ]]; then
+        printf '%s\n' "$output"
+    fi
+
+    # At verbosity 0 only newly-scraped libraries are reported: an "already
+    # exists" result (rc != 0) means the version is already indexed and is not
+    # new, so it produces no output at all.
+    if [[ "$verbose" -eq 0 && "$rc" -ne 0 ]]; then
+        return 0
+    fi
+
+    # Flush the buffered count prefix (if not already shown) and print the
+    # Scraped line.
+    [[ "$verbose" -ge 1 ]] || printf '%s' "$count_prefix"
+    echo "Scraped ${lib_name}:${version} ($(format_size $((size * 1024)))), took $(format_duration "$seconds")"
+    return 0
+}
+
 # Index every crate doc directory (level 1 only, no recursion; dir may not
 # exist). A crate is a directory containing an index.html.
 # A scrape failing with "already exists" means the crate version is already
@@ -317,7 +421,7 @@ for d in "${doc_dirs[@]}"; do
     size=$(du -sk "$d" | awk '{print $1}')
     total_size=$((total_size + size))
     cn="$(basename "$d")"
-    cv="$(grep -o '<span class="version">[^<]*</span>' "${d}index.html" | head -n1 | sed -e 's/<span class="version">//' -e 's/<\/span>//' || true)"
+    cv="$(extract_version "${d}index.html")"
     if is_indexed "cargo_crates__${cn}:${cv}" && [[ "${indexed_status[cargo_crates__${cn}:${cv}]}" != "failed" ]]; then
         # Already indexed (and not failed): ~1s to check
         total_estimate_seconds=$((total_estimate_seconds + 1))
@@ -330,87 +434,13 @@ echo "Crates total: ${total_crates}, total size: $(format_size $((total_size * 1
 scrape_index=0
 for d in "${doc_dirs[@]}"; do
     [[ -d "$d" && -f "$d/index.html" ]] || continue
-
-    crate_name="$(basename "$d")"
-    crate_version="$(grep -o '<span class="version">[^<]*</span>' "${d}index.html" | head -n1 | sed -e 's/<span class="version">//' -e 's/<\/span>//' || true)"
-
-    file_size=$(du -sk "$d" | awk '{print $1}')
     scrape_index=$((scrape_index + 1))
     # The count prefix is buffered and printed only once a line follows it: at
     # verbosity 0 an already-indexed crate (scrape reports "already exists")
     # produces no output at all, so the prefix must not be printed before the
     # scrape result is known.
     count_prefix="[$scrape_index/$total_crates] "
-    if [[ -z "$crate_version" ]]; then
-        # Print the buffered count prefix and terminate the line.
-        printf '%s\n' "$count_prefix"
-        echo "Error: no version found in ${d}index.html" >&2
-        continue
-    fi
-    if [[ "$verbose" -ge 1 ]]; then
-        printf '%s' "$count_prefix"
-        printf 'Scraping %s:%s (%s)\n' "$crate_name" "$crate_version" "$(format_size $((file_size * 1024)))"
-    fi
-
-    # A crate version whose indexed status is "failed" is rescraped with
-    # --replace, and the reason for the rescrape is printed.
-    rescrape_flags=()
-    if is_indexed "cargo_crates__${crate_name}:${crate_version}" &&
-        [[ "${indexed_status[cargo_crates__${crate_name}:${crate_version}]}" == "failed" ]]; then
-        rescrape_flags=(--replace)
-        if [[ "$verbose" -ge 1 ]]; then
-            # The count prefix was already printed with the Scraping line.
-            printf 'Rescraping %s:%s (%s), the indexed status is "failed"\n' "$crate_name" "$crate_version" "$(format_size $((file_size * 1024)))"
-        else
-            printf '%s' "$count_prefix"
-            printf 'Rescraping %s:%s (%s), the indexed status is "failed"\n' "$crate_name" "$crate_version" "$(format_size $((file_size * 1024)))"
-        fi
-    fi
-
-    # The elapsed time of this scrape is reported with the Scraped line below.
-    scrape_started_at=$SECONDS
-    scrape_rc=0
-    scrape_output=$(DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS="$docs_path" \
-        docs-mcp-server \
-        scrape \
-        "cargo_crates__${crate_name}" \
-        "file://${d}" \
-        --version \
-        "${crate_version}" \
-        --exclude-pattern '/^$/' \
-        "${verbosity_args[@]}" \
-        "${rescrape_flags[@]}" \
-        "${docs_mcp_flags[@]}" 2>&1) || scrape_rc=$?
-    scrape_seconds=$((SECONDS - scrape_started_at))
-
-    if [[ "$scrape_rc" -ne 0 && "$scrape_output" != *"already exists"* ]]; then
-        # Real failure: print the buffered count prefix (if not already shown)
-        # to terminate the line, then the error.
-        [[ "$verbose" -ge 1 ]] || printf '%s' "$count_prefix"
-        printf '\n'
-        printf '%s\n' "$scrape_output" >&2
-        echo "Error: failed to scrape ${crate_name}" >&2
-        continue
-    fi
-
-    # At -vv and above the captured output of the command is shown whatever
-    # the exit status: a scrape failing with "already exists" is a success for
-    # the script (the crate version is already indexed), but its output is
-    # still reported at this verbosity.
-    if [[ "$verbose" -ge 2 && -n "$scrape_output" ]]; then
-        printf '%s\n' "$scrape_output"
-    fi
-
-    # At verbosity 0 only newly-scraped crates are reported: an "already exists"
-    # result (scrape_rc != 0) means the crate is already indexed and is not new,
-    # so it produces no output at all.
-    if [[ "$verbose" -eq 0 && "$scrape_rc" -ne 0 ]]; then
-        continue
-    fi
-
-    # Print the buffered count prefix (if not already shown) and the Scraped line.
-    [[ "$verbose" -ge 1 ]] || printf '%s' "$count_prefix"
-    echo "Scraped ${crate_name}:${crate_version} ($(format_size $((file_size * 1024)))), took $(format_duration "$scrape_seconds")"
+    scrape_library "$(basename "$d")" "$d" "$docs_path" "$count_prefix" || true
 done
 
 # Index the Rust standard library (std). std is not a workspace dependency, so
@@ -443,58 +473,7 @@ elif command -v rustc >/dev/null 2>&1; then
 fi
 
 if [[ -n "${std_docs_dir}" ]]; then
-    std_dir="${std_docs_dir}/std"
-    std_version="$(grep -o '<span class="version">[^<]*</span>' "${std_dir}/index.html" | head -n1 | sed -e 's/<span class="version">//' -e 's/<\/span>//' || true)"
-    std_size=$(du -sk "${std_dir}" | awk '{print $1}')
-
-    if [[ -z "${std_version}" ]]; then
-        echo "Error: no version found in ${std_dir}/index.html" >&2
-    else
-        if [[ "$verbose" -ge 1 ]]; then
-            echo "Scraping std:${std_version} ($(format_size $((std_size * 1024))))"
-        fi
-
-        # A std version whose indexed status is "failed" is rescraped with
-        # --replace, and the reason for the rescrape is printed.
-        std_rescrape_flags=()
-        if is_indexed "cargo_crates__std:${std_version}" &&
-            [[ "${indexed_status[cargo_crates__std:${std_version}]}" == "failed" ]]; then
-            std_rescrape_flags=(--replace)
-            if [[ "$verbose" -ge 1 ]]; then
-                echo "Rescraping std:${std_version} ($(format_size $((std_size * 1024)))), the indexed status is \"failed\""
-            fi
-        fi
-
-        # The elapsed time of this scrape is reported with the Scraped line below.
-        std_started_at=$SECONDS
-        std_rc=0
-        std_output=$(DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS="${std_docs_dir}" \
-            docs-mcp-server \
-            scrape \
-            cargo_crates__std \
-            "file://${std_dir}" \
-            --version \
-            "${std_version}" \
-            --exclude-pattern '/^$/' \
-            "${verbosity_args[@]}" \
-            "${std_rescrape_flags[@]}" \
-            "${docs_mcp_flags[@]}" 2>&1) || std_rc=$?
-        std_seconds=$((SECONDS - std_started_at))
-
-        if [[ "$std_rc" -ne 0 && "$std_output" != *"already exists"* ]]; then
-            # Real failure: print the scrape output, then the error.
-            printf '%s\n' "$std_output" >&2
-            echo "Error: failed to scrape std" >&2
-        elif [[ "$verbose" -eq 0 && "$std_rc" -ne 0 ]]; then
-            # Already indexed at verbosity 0: no output at all.
-            :
-        else
-            if [[ "$verbose" -ge 2 && "$std_rc" -eq 0 && -n "$std_output" ]]; then
-                printf '%s\n' "$std_output"
-            fi
-            echo "Scraped std:${std_version} ($(format_size $((std_size * 1024)))), took $(format_duration "$std_seconds")"
-        fi
-    fi
+    scrape_library "std" "${std_docs_dir}/std" "${std_docs_dir}" "" || true
 elif [[ "$std_wanted" -eq 1 && "$verbose" -ge 1 ]]; then
     echo "std docs not found; skipping. Install the rust-docs component (e.g. 'rustup component add rust-docs') or set RUST_DOCS_DIR to the rust-docs HTML directory." >&2
 fi
