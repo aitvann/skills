@@ -369,9 +369,11 @@ for d in "${doc_dirs[@]}"; do
         continue
     fi
 
-    # A scrape failing with "already exists" is a success: the crate version is
-    # already indexed. Its error output is not shown.
-    if [[ "$verbose" -ge 2 && "$scrape_rc" -eq 0 && -n "$scrape_output" ]]; then
+    # At -vv and above the captured output of the command is shown whatever
+    # the exit status: a scrape failing with "already exists" is a success for
+    # the script (the crate version is already indexed), but its output is
+    # still reported at this verbosity.
+    if [[ "$verbose" -ge 2 && -n "$scrape_output" ]]; then
         printf '%s\n' "$scrape_output"
     fi
 
