@@ -37,7 +37,11 @@ To update the database with up-to-date documentation the following snippet must 
 ```
 
 The skill's script must be run directly, no need to read it first. It populates `docs_mcp_server`
-with up-to-date docs for every crate dependency of the current workspace.
+with up-to-date docs for every crate dependency of the current workspace, and also indexes the Rust
+standard library (`std`) from the rust-docs component whenever it can be located. The rust-docs
+HTML directory is found via `rustc --print sysroot`/share/doc/rust/html, or via the `RUST_DOCS_DIR`
+environment variable when rustc is not on PATH or the docs live outside the toolchain sysroot; when
+it cannot be found, indexing `std` is skipped.
 
 Redirecting its output must be avoided: the output is short and very informative. It prints a
 `Scraped <crate>:<version> (<size>), took <duration>` line for every crate, whether newly scraped or
@@ -48,6 +52,7 @@ be reported to the user immediately.
 
 ## Finding Relevant Documentation
 
-Crates are indexed under the library name `cargo_crates__<crate>` (e.g. `cargo_crates__tokio` for
+Crates are indexed under the library name `cargo_crates__<crate>` (e.g. `cargo_crates__tokio` for
 the crate `tokio`); that name must be used when querying `docs_mcp_server` for a crate's
-documentation.
+documentation. The Rust standard library is indexed under `cargo_crates__std`, so `std` API
+documentation is looked up with that same library name.

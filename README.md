@@ -20,8 +20,8 @@ skills add aitvann/skills --list
 ## Skills
 
 - [docs-mcp-server-crates](docs-mcp-server-crates/) -- keeps the `docs_mcp_server` documentation
-  database in sync with the project's Rust dependencies and describes how to search it for a
-  crate's API documentation.
+  database in sync with the project's Rust dependencies and the Rust standard library, and
+  describes how to search it for a crate's API documentation.
 - [project-libraries](project-libraries/) -- describes how to search the `docs_mcp_server`
   document store for the API documentation of the project's third-party libraries, which are
   listed in `docs-mcp-server-libraries.toml`.
@@ -34,5 +34,5 @@ skills add aitvann/skills --list
 - [x] `docs-mcp-server-crates`: let override `SCRAPE_RATE_KB_PER_S` from outside;
 - [x] `docs-mcp-server-crates`: output elapsed scrape time for every crate;
 - [x] `project-libraries`: remove descriptions, comments exist
-- [ ] `docs-mcp-server-crates`: add `std` crate for every project;
+- [x] `docs-mcp-server-crates`: add `std` crate for every project;
 - [ ] `docs-mcp-server-crates`: parallel scrape (up to 3 at a time).

@@ -7,6 +7,7 @@
 #   Not preinstalled (must be installed separately):
 #     - jq            JSON parsing
 #     - cargo         (build step)
+#     - rustc         (locating the std docs; optional, RUST_DOCS_DIR overrides)
 #     - docs-mcp-server  the tool that indexes the docs
 
 set -euo pipefail
@@ -25,9 +26,10 @@ Arguments:
   --only crate1,crate2,...
       Comma-separated list of crate names. Only the listed crates are
       indexed; every other crate directory under target/doc/ is ignored.
-      The listed crates are scraped regardless of their indexed status
-      (an already-indexed crate reports "already exists" and is treated as
-      success; --replace is not assumed — pass it after -- to force a
+      The standard library (std) is indexed only when "std" is among the
+      listed names. The listed crates are scraped regardless of their indexed
+      status (an already-indexed crate reports "already exists" and is treated
+      as success; --replace is not assumed — pass it after -- to force a
       re-index).
   --skip-build
       Skip the `cargo doc` generation step and index whatever HTML crate
@@ -65,6 +67,12 @@ docs-mcp-server flags (after --):
 Environment:
   SCRAPE_RATE_KB_PER_S
       Scrape rate in KB/s used for the time estimate (default: 20).
+  RUST_DOCS_DIR
+      Path to the rust-docs HTML directory (the one containing std/, core/,
+      alloc/, ...). When unset, that directory is located via
+      `rustc --print sysroot`/share/doc/rust/html. Set it when rustc is not on
+      PATH or the docs live outside the toolchain sysroot. When std cannot be
+      located, indexing it is skipped.
 
 What the script does:
   1. Finds the project root by walking up from the current directory looking
@@ -93,6 +101,11 @@ What the script does:
            DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS=<root>/target/doc \
            docs-mcp-server scrape cargo_crates__<crate> file://<root>/target/doc/<crate> \
                --version <ver> --exclude-pattern '/^$/' <flags after ->
+  6. Indexes the Rust standard library (std) from the rust-docs component under
+     the name cargo_crates__std, independently of the workspace crates. The
+     rust-docs HTML directory is located via RUST_DOCS_DIR or
+     `rustc --print sysroot`/share/doc/rust/html; when it cannot be found (the
+     rust-docs component is not installed), indexing std is skipped.
 EOF
 }
 
@@ -101,6 +114,9 @@ EOF
 skip_build=0
 verbose=0
 only_names=""
+# Whether to index the standard library: on by default; --only turns it off
+# unless "std" is among the requested names (see the --only block below).
+std_wanted=1
 docs_mcp_flags=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -252,8 +268,16 @@ if [[ -n "$only_names" ]]; then
     done
     doc_dirs=("${filtered[@]}")
 
+    # std is not a crate directory under target/doc/; it is indexed by the
+    # standard-library step below. With --only, std is indexed only when it is
+    # explicitly requested.
+    [[ -n "${wanted[std]:-}" ]] || std_wanted=0
+
     # Report requested names that have no doc directory under target/doc/
+    # ("std" is skipped: it is handled by the standard-library step, not by a
+    # crate directory).
     for n in "${!wanted[@]}"; do
+        [[ "$n" == "std" ]] && continue
         found=0
         for d in "${doc_dirs[@]}"; do
             [[ "$(basename "$d")" == "$n" ]] && found=1 && break
@@ -388,3 +412,89 @@ for d in "${doc_dirs[@]}"; do
     [[ "$verbose" -ge 1 ]] || printf '%s' "$count_prefix"
     echo "Scraped ${crate_name}:${crate_version} ($(format_size $((file_size * 1024)))), took $(format_duration "$scrape_seconds")"
 done
+
+# Index the Rust standard library (std). std is not a workspace dependency, so
+# it is not one of the crate directories above; it is indexed separately from
+# the rust-docs component under the name cargo_crates__std.
+#
+# The rust-docs HTML directory (the one that contains std/, core/, alloc/, ...)
+# is located via:
+#   1. $RUST_DOCS_DIR, when set -- for setups where rustc is not on PATH or the
+#      docs live outside the sysroot (e.g. a nix toolchain, where rust-docs is a
+#      separate store path);
+#   2. otherwise `rustc --print sysroot`/share/doc/rust/html, the layout used by
+#      rustup and the official Rust tarballs.
+# When it cannot be located (the rust-docs component is not installed), a note
+# is printed at verbosity 1 and above and the run continues.
+std_docs_dir=""
+if [[ "$std_wanted" -eq 0 ]]; then
+    : # --only was given without "std": the standard library is not indexed
+elif [[ -n "${RUST_DOCS_DIR:-}" ]]; then
+    if [[ -f "${RUST_DOCS_DIR}/std/index.html" ]]; then
+        std_docs_dir="${RUST_DOCS_DIR}"
+    else
+        echo "Warning: RUST_DOCS_DIR is set to ${RUST_DOCS_DIR}, but it has no std/index.html" >&2
+    fi
+elif command -v rustc >/dev/null 2>&1; then
+    rust_sysroot="$(rustc --print sysroot 2>/dev/null || true)"
+    if [[ -n "${rust_sysroot}" && -f "${rust_sysroot}/share/doc/rust/html/std/index.html" ]]; then
+        std_docs_dir="${rust_sysroot}/share/doc/rust/html"
+    fi
+fi
+
+if [[ -n "${std_docs_dir}" ]]; then
+    std_dir="${std_docs_dir}/std"
+    std_version="$(grep -o '<span class="version">[^<]*</span>' "${std_dir}/index.html" | head -n1 | sed -e 's/<span class="version">//' -e 's/<\/span>//' || true)"
+    std_size=$(du -sk "${std_dir}" | awk '{print $1}')
+
+    if [[ -z "${std_version}" ]]; then
+        echo "Error: no version found in ${std_dir}/index.html" >&2
+    else
+        if [[ "$verbose" -ge 1 ]]; then
+            echo "Scraping std:${std_version} ($(format_size $((std_size * 1024))))"
+        fi
+
+        # A std version whose indexed status is "failed" is rescraped with
+        # --replace, and the reason for the rescrape is printed.
+        std_rescrape_flags=()
+        if is_indexed "cargo_crates__std:${std_version}" &&
+            [[ "${indexed_status[cargo_crates__std:${std_version}]}" == "failed" ]]; then
+            std_rescrape_flags=(--replace)
+            if [[ "$verbose" -ge 1 ]]; then
+                echo "Rescraping std:${std_version} ($(format_size $((std_size * 1024)))), the indexed status is \"failed\""
+            fi
+        fi
+
+        # The elapsed time of this scrape is reported with the Scraped line below.
+        std_started_at=$SECONDS
+        std_rc=0
+        std_output=$(DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS="${std_docs_dir}" \
+            docs-mcp-server \
+            scrape \
+            cargo_crates__std \
+            "file://${std_dir}" \
+            --version \
+            "${std_version}" \
+            --exclude-pattern '/^$/' \
+            "${verbosity_args[@]}" \
+            "${std_rescrape_flags[@]}" \
+            "${docs_mcp_flags[@]}" 2>&1) || std_rc=$?
+        std_seconds=$((SECONDS - std_started_at))
+
+        if [[ "$std_rc" -ne 0 && "$std_output" != *"already exists"* ]]; then
+            # Real failure: print the scrape output, then the error.
+            printf '%s\n' "$std_output" >&2
+            echo "Error: failed to scrape std" >&2
+        elif [[ "$verbose" -eq 0 && "$std_rc" -ne 0 ]]; then
+            # Already indexed at verbosity 0: no output at all.
+            :
+        else
+            if [[ "$verbose" -ge 2 && "$std_rc" -eq 0 && -n "$std_output" ]]; then
+                printf '%s\n' "$std_output"
+            fi
+            echo "Scraped std:${std_version} ($(format_size $((std_size * 1024)))), took $(format_duration "$std_seconds")"
+        fi
+    fi
+elif [[ "$std_wanted" -eq 1 && "$verbose" -ge 1 ]]; then
+    echo "std docs not found; skipping. Install the rust-docs component (e.g. 'rustup component add rust-docs') or set RUST_DOCS_DIR to the rust-docs HTML directory." >&2
+fi
