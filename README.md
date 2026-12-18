@@ -34,4 +34,5 @@ skills add aitvann/skills --list
 - [x] `docs-mcp-server-crates`: let override `SCRAPE_RATE_KB_PER_S` from outside;
 - [x] `docs-mcp-server-crates`: output elapsed scrape time for every crate;
 - [x] `project-libraries`: remove descriptions, comments exist
+- [ ] `docs-mcp-server-crates`: add `std` crate for every project;
 - [ ] `docs-mcp-server-crates`: parallel scrape (up to 3 at a time).

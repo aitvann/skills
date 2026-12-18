@@ -18,9 +18,17 @@ update-crate-docs.sh — generate HTML docs for every crate in the workspace
 and index them into the docs-mcp-server document store.
 
 Usage:
-  update-crate-docs.sh [--skip-build] [-v | --verbose] [-- docs-mcp-server flags...]
+  update-crate-docs.sh [--skip-build] [--only crate1,crate2,...] [-v | --verbose]
+  [-- docs-mcp-server flags...]
 
 Arguments:
+  --only crate1,crate2,...
+      Comma-separated list of crate names. Only the listed crates are
+      indexed; every other crate directory under target/doc/ is ignored.
+      The listed crates are scraped regardless of their indexed status
+      (an already-indexed crate reports "already exists" and is treated as
+      success; --replace is not assumed — pass it after -- to force a
+      re-index).
   --skip-build
       Skip the `cargo doc` generation step and index whatever HTML crate
       directories already exist in <root>/target/doc/. Useful for re-running
@@ -73,7 +81,8 @@ What the script does:
   4. Creates <root>/target/doc/ if missing (cargo doc does not create it
      when build artifacts already exist).
   5. For every crate directory under <root>/target/doc/ containing an
-     index.html (level 1, no recursion):
+     index.html (level 1, no recursion; only the crates named by --only when
+     it is given):
        - derives the crate name from the directory name (tokio -> tokio)
        - reads the version from the <span class="version">…</span> element
          in its index.html
@@ -91,6 +100,7 @@ EOF
 # (e.g. update-crate-docs.sh --skip-build -v -- --dry-run)
 skip_build=0
 verbose=0
+only_names=""
 docs_mcp_flags=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -98,6 +108,14 @@ while [[ $# -gt 0 ]]; do
         shift
         docs_mcp_flags=("$@")
         break
+        ;;
+    --only)
+        [[ $# -ge 2 ]] || {
+            echo "Error: --only requires a comma-separated list of crate names" >&2
+            exit 1
+        }
+        only_names="$2"
+        shift 2
         ;;
     --skip-build)
         skip_build=1
@@ -216,6 +234,33 @@ format_duration() {
 shopt -s nullglob
 doc_dirs=("${docs_path}/"*/)
 shopt -u nullglob
+
+# Keep only the crate directories named by --only (comma-separated list)
+if [[ -n "$only_names" ]]; then
+    declare -A wanted=()
+    IFS=',' read -ra only_list <<<"$only_names"
+    for n in "${only_list[@]}"; do
+        # Trim surrounding whitespace
+        n="${n#"${n%%[![:space:]]*}"}"
+        n="${n%"${n##*[![:space:]]}"}"
+        [[ -n "$n" ]] && wanted["$n"]=1
+    done
+    filtered=()
+    for d in "${doc_dirs[@]}"; do
+        cn="$(basename "$d")"
+        [[ -n "${wanted[$cn]:-}" ]] && filtered+=("$d")
+    done
+    doc_dirs=("${filtered[@]}")
+
+    # Report requested names that have no doc directory under target/doc/
+    for n in "${!wanted[@]}"; do
+        found=0
+        for d in "${doc_dirs[@]}"; do
+            [[ "$(basename "$d")" == "$n" ]] && found=1 && break
+        done
+        ((found)) || echo "Warning: crate \"$n\" (--only) has no doc directory under ${docs_path}" >&2
+    done
+fi
 
 # Get already-indexed crate:version pairs and their statuses from docs-mcp-server
 # and load them into an associative set. Each lookup below is then O(1) instead
