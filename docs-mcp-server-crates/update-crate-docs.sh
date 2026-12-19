@@ -109,7 +109,8 @@ What the script does:
      rust-docs component is not installed), indexing std is skipped. The std
      directory is indexed with its symlinks resolved, since a toolchain may
      expose the docs through a symlink farm and the scraper matches the allowed
-     roots against the resolved path.
+     roots against the resolved path. Its size and its estimated scrape time
+     are part of the summary line printed before the scrape loop.
 EOF
 }
 
@@ -412,6 +413,41 @@ if [[ -n "$only_names" ]]; then
     done
 fi
 
+# Locate the rust-docs HTML directory (the one that contains std/, core/,
+# alloc/, ...) and resolve it to the directory the std documents really live
+# in. std is not a workspace dependency, so it is not one of the crate
+# directories above; it is indexed separately under the name cargo_crates__std.
+# The HTML directory is located via:
+#   1. $RUST_DOCS_DIR, when set -- for setups where rustc is not on PATH or the
+#      docs live outside the sysroot (e.g. a nix toolchain, where rust-docs is a
+#      separate store path);
+#   2. otherwise `rustc --print sysroot`/share/doc/rust/html, the layout used by
+#      rustup and the official Rust tarballs.
+# When it cannot be located (the rust-docs component is not installed), a note
+# is printed at verbosity 1 and above and the run continues.
+#
+# The location is resolved before the work estimation, so that the std
+# directory is part of the size and the duration the summary line reports.
+std_doc_dir=""
+if [[ "$std_wanted" -eq 0 ]]; then
+    : # --only was given without "std": the standard library is not indexed
+elif [[ -n "${RUST_DOCS_DIR:-}" ]]; then
+    if [[ -f "${RUST_DOCS_DIR}/std/index.html" ]]; then
+        std_doc_dir="$(resolve_doc_dir "${RUST_DOCS_DIR}/std")"
+    else
+        echo "Warning: RUST_DOCS_DIR is set to ${RUST_DOCS_DIR}, but it has no std/index.html" >&2
+    fi
+elif command -v rustc >/dev/null 2>&1; then
+    rust_sysroot="$(rustc --print sysroot 2>/dev/null || true)"
+    if [[ -n "${rust_sysroot}" && -f "${rust_sysroot}/share/doc/rust/html/std/index.html" ]]; then
+        std_doc_dir="$(resolve_doc_dir "${rust_sysroot}/share/doc/rust/html/std")"
+    fi
+fi
+
+if [[ -z "$std_doc_dir" && "$std_wanted" -eq 1 && "$verbose" -ge 1 ]]; then
+    echo "std docs not found; skipping. Install the rust-docs component (e.g. 'rustup component add rust-docs') or set RUST_DOCS_DIR to the rust-docs HTML directory." >&2
+fi
+
 # Get already-indexed crate:version pairs and their statuses from docs-mcp-server
 # and load them into an associative set. Each lookup below is then O(1) instead
 # of a linear grep over the whole list (which made the estimate O(n * M),
@@ -452,6 +488,23 @@ for d in "${doc_dirs[@]}"; do
     fi
 done
 
+# The standard library is indexed on top of the workspace crates, so its
+# directory is part of the work the summary line reports. It is counted in the
+# size and in the estimated time, but not in the crate count: that count is
+# the denominator of the [<n>/<total>] prefixes, and std carries no prefix.
+if [[ -n "$std_doc_dir" ]]; then
+    std_size=$(du -sk "$std_doc_dir" | awk '{print $1}')
+    total_size=$((total_size + std_size))
+    std_version="$(extract_version "${std_doc_dir}/index.html")"
+    if is_indexed "cargo_crates__std:${std_version}" &&
+        [[ "${indexed_status[cargo_crates__std:${std_version}]}" != "failed" ]]; then
+        # Already indexed (and not failed): ~1s to check
+        total_estimate_seconds=$((total_estimate_seconds + 1))
+    else
+        total_estimate_seconds=$((total_estimate_seconds + std_size / SCRAPE_RATE_KB_PER_S))
+    fi
+fi
+
 echo "Crates total: ${total_crates}, total size: $(format_size $((total_size * 1024))), estimated time: ~$(format_duration "$total_estimate_seconds")"
 
 scrape_index=0
@@ -466,37 +519,8 @@ for d in "${doc_dirs[@]}"; do
     scrape_library "$(basename "$d")" "$d" "$docs_path" "$count_prefix" || true
 done
 
-# Index the Rust standard library. std is not a workspace dependency, so it is
-# not one of the crate directories above; it is indexed separately under the
-# name cargo_crates__std.
-#
-# The rust-docs HTML directory (the one that contains std/, core/, alloc/, ...)
-# is located via:
-#   1. $RUST_DOCS_DIR, when set -- for setups where rustc is not on PATH or the
-#      docs live outside the sysroot (e.g. a nix toolchain, where rust-docs is a
-#      separate store path);
-#   2. otherwise `rustc --print sysroot`/share/doc/rust/html, the layout used by
-#      rustup and the official Rust tarballs.
-# When it cannot be located (the rust-docs component is not installed), a note
-# is printed at verbosity 1 and above and the run continues.
-std_doc_dir=""
-if [[ "$std_wanted" -eq 0 ]]; then
-    : # --only was given without "std": the standard library is not indexed
-elif [[ -n "${RUST_DOCS_DIR:-}" ]]; then
-    if [[ -f "${RUST_DOCS_DIR}/std/index.html" ]]; then
-        std_doc_dir="$(resolve_doc_dir "${RUST_DOCS_DIR}/std")"
-    else
-        echo "Warning: RUST_DOCS_DIR is set to ${RUST_DOCS_DIR}, but it has no std/index.html" >&2
-    fi
-elif command -v rustc >/dev/null 2>&1; then
-    rust_sysroot="$(rustc --print sysroot 2>/dev/null || true)"
-    if [[ -n "${rust_sysroot}" && -f "${rust_sysroot}/share/doc/rust/html/std/index.html" ]]; then
-        std_doc_dir="$(resolve_doc_dir "${rust_sysroot}/share/doc/rust/html/std")"
-    fi
-fi
-
+# Index the Rust standard library. The directory was located and resolved
+# before the work estimation; it is scraped last, after the workspace crates.
 if [[ -n "${std_doc_dir}" ]]; then
     scrape_library "std" "$std_doc_dir" "$std_doc_dir" "" || true
-elif [[ "$std_wanted" -eq 1 && "$verbose" -ge 1 ]]; then
-    echo "std docs not found; skipping. Install the rust-docs component (e.g. 'rustup component add rust-docs') or set RUST_DOCS_DIR to the rust-docs HTML directory." >&2
 fi

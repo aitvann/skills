@@ -225,6 +225,10 @@ membership set of indexed `<name>:<version>` pairs from it, measure each
 crate directory's size in KiB with `du -sk`, and print a single summary line
 of the form
 `Crates total: <n>, total size: <human-readable>, estimated time: ~<duration>`.
+When `std` is indexed, its directory SHALL be measured as well and added to
+the total size and to the estimated time; the reported count SHALL remain the
+number of crate directories, since it is the denominator of the
+`[<n>/<total>]` prefixes and `std` carries no prefix.
 
 #### Scenario: Summary line printed
 
@@ -232,6 +236,13 @@ of the form
 - **THEN** exactly one summary line reporting the crate count, the total size
   (human-readable, e.g. `1.2 GB`), and the estimated duration (e.g.
   `1h 23m 45s`) is printed before the first per-crate line
+
+#### Scenario: Standard library part of the estimate
+
+- **WHEN** `std` is indexed
+- **THEN** the total size includes the `std` directory and the estimated time
+  accounts for it, an already-indexed `std` contributing 1 second like an
+  already-indexed crate
 
 #### Scenario: Per-crate estimate
 
