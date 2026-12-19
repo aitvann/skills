@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# cargo — mock of cargo, standing in for the real tool while
+# docs-mcp-server-crates/update-crate-docs.sh is under test.
+#
+# Requirements (external commands):
+#   Preinstalled (present on most Linux/macOS by default):
+#     - (none)
+#   Not preinstalled (must be installed separately):
+#     - (none)
+#
+# The mock records its arguments and exits zero without building anything: the
+# crate fixture directories are pre-created by the test, so the build step has
+# nothing to produce. Keeping the mock a no-op is what makes the build step's
+# observable surface — the exact `cargo doc` arguments, including the verbosity
+# argument the script derives from its own verbosity level — assertable from the
+# log without the mock knowing anything about rustdoc output.
+#
+# Every invocation is appended as one space-joined line to
+# $MOCK_LOG_DIR/cargo.log. Arguments joined by spaces cannot be split back apart
+# again, so paths containing spaces are not representable; the test workspaces
+# come from a mktemp template and never contain spaces.
+#
+# Logging is skipped when MOCK_LOG_DIR is unset or is not a directory, so the
+# mock stays usable for standalone invocations.
+
+set -euo pipefail
+
+log_dir="${MOCK_LOG_DIR:-}"
+
+if [[ -n "$log_dir" && -d "$log_dir" ]]; then
+    printf '%s\n' "$*" >>"$log_dir/cargo.log"
+fi
+
+exit 0

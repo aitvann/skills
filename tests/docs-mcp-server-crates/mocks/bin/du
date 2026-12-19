@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# du — mock of du, standing in for the real tool while
+# docs-mcp-server-crates/update-crate-docs.sh is under test.
+#
+# Requirements (external commands):
+#   Preinstalled (present on most Linux/macOS by default):
+#     - (none)
+#   Not preinstalled (must be installed separately):
+#     - (none)
+#
+# The mock answers `du -sk <dir>` with the size declared for <dir> and records
+# every invocation; it never measures anything. It never reimplements the real
+# tool.
+#
+# The declared sizes live in MOCK_DU_SIZES_FILE, a file of `<abs-path> <kib>`
+# lines. Trailing slashes are ignored on both sides of the lookup, since the
+# script under test measures a crate directory both with and without one (the
+# work-estimation loop passes the glob result, which carries a trailing slash;
+# scrape_library strips it).
+#
+# A directory absent from the mapping makes the mock exit non-zero with an error
+# naming it. The script under test runs `du -sk "$dir" | awk ...` under
+# `set -euo pipefail`, so that failure aborts the run with this message visible:
+# a silent default size would hide exactly the mistakes the size tests exist to
+# catch (a wrong std path being measured, for instance).
+#
+# Every invocation is appended as one space-joined line to
+# $MOCK_LOG_DIR/du.log. Arguments joined by spaces cannot be split back apart
+# again, so paths containing spaces are not representable; the test workspaces
+# come from a mktemp template and never contain spaces.
+#
+# Logging is skipped when MOCK_LOG_DIR is unset or is not a directory, so the
+# mock stays usable for standalone invocations.
+
+set -euo pipefail
+
+log_dir="${MOCK_LOG_DIR:-}"
+
+# Append one space-joined line per invocation to the mock's log.
+log_invocation() {
+    [[ -n "$log_dir" && -d "$log_dir" ]] || return 0
+    printf '%s\n' "$*" >>"$log_dir/du.log"
+}
+
+# Print the path without its trailing slashes ("/" itself is kept).
+normalize_path() {
+    local path="$1"
+    while [[ "$path" == */ && "$path" != "/" ]]; do
+        path="${path%/}"
+    done
+    printf '%s\n' "$path"
+}
+
+log_invocation "$@"
+
+# The directory is the last non-flag argument; the script only ever passes -sk.
+target=""
+for arg in "$@"; do
+    case "$arg" in
+    -*) ;;
+    *) target="$arg" ;;
+    esac
+done
+target="$(normalize_path "$target")"
+
+sizes_file="${MOCK_DU_SIZES_FILE:-}"
+if [[ -n "$sizes_file" && -f "$sizes_file" ]]; then
+    declared_path=""
+    declared_kib=""
+    while read -r path kib; do
+        [[ -n "$path" ]] || continue
+        if [[ "$(normalize_path "$path")" == "$target" ]]; then
+            declared_path="$path"
+            declared_kib="$kib"
+            break
+        fi
+    done <"$sizes_file"
+    if [[ -n "$declared_path" ]]; then
+        # The real `du -sk` prints the size, a tab, and the path.
+        printf '%s\t%s\n' "$declared_kib" "$target"
+        exit 0
+    fi
+fi
+
+echo "mock du: no declared size for ${target} (declare it in MOCK_DU_SIZES_FILE)" >&2
+exit 1

@@ -44,12 +44,60 @@ records one piece of operational knowledge about this repository, so that an age
 can act correctly without rediscovering it. Memory must be kept up-to-date with the real state of
 things, and staleness must be avoided.
 
+### Running the test suite
+
+#### When to use
+
+After modifying a script that has a suite under `tests/`, and before committing a change to one.
+The suite is the fast, offline complement to the real-store verifications recorded below: it
+replaces the external commands of the script under test with mocks and runs it inside a temporary
+workspace, so the real `docs_mcp_server` store and the repository's own `target/` are never
+touched.
+
+#### How to use
+
+One runner serves every skill: it discovers `tests/*/test_*.sh` and runs each test as a separate
+subprocess, exiting non-zero when any test fails.
+
+``` sh
+./tests/run_tests.sh                                  # every test of every skill
+./tests/run_tests.sh docs-mcp-server-crates           # one skill
+./tests/run_tests.sh verbosity                        # one test
+./tests/run_tests.sh docs-mcp-server-crates verbosity # one test of one skill
+```
+
+A test may be named with or without the `test_` prefix and the `.sh` suffix. A skill without tests
+has no `tests/<skill>/` directory and contributes nothing to a run. Adding a skill's suite means
+adding its `test_*.sh` files and helpers under `tests/<skill>/`; no runner is added, and helper
+scripts sitting next to the tests are not run as tests, since only the `test_*.sh` glob is.
+
+### Bug fixes follow RED-GREEN
+
+#### When to use
+
+When fixing a bug in a script that has a suite under `tests/`. The failing test is what pins the
+bug down: a fix made without one leaves the bug free to regress unnoticed, and such work is
+incomplete.
+
+#### How to use
+
+The fix proceeds in three steps:
+
+1.  **RED** -- a test reproducing the bug is added first, under `tests/<skill>/`, either as an
+    addition to an existing `test_*.sh` or as a new test file. It must fail against the unfixed
+    script, and the failure must be the bug itself: the runner prints the captured output of a
+    failing test, and the failing assertion must name the misbehavior. A test that passes before
+    the fix reproduces nothing.
+2.  **GREEN** -- the script is modified until the new test passes.
+3.  The full suite of the skill must be green (see "Running the test suite" above) before the
+    change is committed, so that the fix is confirmed not to have broken anything else.
+
 ### Testing `project-libraries/update-libraries.sh`
 
 #### When to use
 
-After modifying `project-libraries/update-libraries.sh`, its behavior must be verified against a
-real `docs_mcp_server` store before the change is committed.
+User is explicitly asking to test the skill against a real instance. Prefer local test suite
+otherwise.
 
 #### How to use
 
