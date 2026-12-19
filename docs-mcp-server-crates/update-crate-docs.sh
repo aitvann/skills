@@ -4,6 +4,7 @@
 # Requirements (external commands):
 #   Preinstalled (present on most Linux/macOS by default):
 #     - du            (disk usage in KiB, for the size estimate)
+#     - realpath      (resolving the rust-docs symlinks)
 #   Not preinstalled (must be installed separately):
 #     - jq            JSON parsing
 #     - cargo         (build step)
@@ -105,7 +106,10 @@ What the script does:
      the name cargo_crates__std, independently of the workspace crates. The
      rust-docs HTML directory is located via RUST_DOCS_DIR or
      `rustc --print sysroot`/share/doc/rust/html; when it cannot be found (the
-     rust-docs component is not installed), indexing std is skipped.
+     rust-docs component is not installed), indexing std is skipped. The std
+     directory is indexed with its symlinks resolved, since a toolchain may
+     expose the docs through a symlink farm and the scraper matches the allowed
+     roots against the resolved path.
 EOF
 }
 
@@ -249,6 +253,24 @@ format_duration() {
 extract_version() {
     grep -o '<span class="version">[^<]*</span>' "$1" | head -n1 |
         sed -e 's/<span class="version">//' -e 's/<\/span>//' || true
+}
+
+# Print the directory the documents of a rustdoc tree really live in. A nix
+# toolchain exposes the rust docs through a symlink farm: the tree under the
+# sysroot holds symlinks into the rust-docs store path. The scraper resolves
+# symlinks before applying the allowed roots, so a farm directory is rejected
+# with "outside the configured allowed roots", and `du` measures the symlinks
+# instead of the documents. Resolving the tree's index.html yields the store
+# path; a tree that holds no symlinks (rustup, the official tarballs) resolves
+# to itself.
+resolve_doc_dir() {
+    local dir="${1%/}" resolved
+    resolved="$(realpath "${dir}/index.html" 2>/dev/null)" || resolved=""
+    if [[ -n "$resolved" ]]; then
+        dirname "$resolved"
+    else
+        printf '%s\n' "$dir"
+    fi
 }
 
 # Scrape one library's HTML doc directory into the docs-mcp-server store and
@@ -429,6 +451,7 @@ for d in "${doc_dirs[@]}"; do
         total_estimate_seconds=$((total_estimate_seconds + size / SCRAPE_RATE_KB_PER_S))
     fi
 done
+
 echo "Crates total: ${total_crates}, total size: $(format_size $((total_size * 1024))), estimated time: ~$(format_duration "$total_estimate_seconds")"
 
 scrape_index=0
@@ -443,9 +466,9 @@ for d in "${doc_dirs[@]}"; do
     scrape_library "$(basename "$d")" "$d" "$docs_path" "$count_prefix" || true
 done
 
-# Index the Rust standard library (std). std is not a workspace dependency, so
-# it is not one of the crate directories above; it is indexed separately from
-# the rust-docs component under the name cargo_crates__std.
+# Index the Rust standard library. std is not a workspace dependency, so it is
+# not one of the crate directories above; it is indexed separately under the
+# name cargo_crates__std.
 #
 # The rust-docs HTML directory (the one that contains std/, core/, alloc/, ...)
 # is located via:
@@ -456,24 +479,24 @@ done
 #      rustup and the official Rust tarballs.
 # When it cannot be located (the rust-docs component is not installed), a note
 # is printed at verbosity 1 and above and the run continues.
-std_docs_dir=""
+std_doc_dir=""
 if [[ "$std_wanted" -eq 0 ]]; then
     : # --only was given without "std": the standard library is not indexed
 elif [[ -n "${RUST_DOCS_DIR:-}" ]]; then
     if [[ -f "${RUST_DOCS_DIR}/std/index.html" ]]; then
-        std_docs_dir="${RUST_DOCS_DIR}"
+        std_doc_dir="$(resolve_doc_dir "${RUST_DOCS_DIR}/std")"
     else
         echo "Warning: RUST_DOCS_DIR is set to ${RUST_DOCS_DIR}, but it has no std/index.html" >&2
     fi
 elif command -v rustc >/dev/null 2>&1; then
     rust_sysroot="$(rustc --print sysroot 2>/dev/null || true)"
     if [[ -n "${rust_sysroot}" && -f "${rust_sysroot}/share/doc/rust/html/std/index.html" ]]; then
-        std_docs_dir="${rust_sysroot}/share/doc/rust/html"
+        std_doc_dir="$(resolve_doc_dir "${rust_sysroot}/share/doc/rust/html/std")"
     fi
 fi
 
-if [[ -n "${std_docs_dir}" ]]; then
-    scrape_library "std" "${std_docs_dir}/std" "${std_docs_dir}" "" || true
+if [[ -n "${std_doc_dir}" ]]; then
+    scrape_library "std" "$std_doc_dir" "$std_doc_dir" "" || true
 elif [[ "$std_wanted" -eq 1 && "$verbose" -ge 1 ]]; then
     echo "std docs not found; skipping. Install the rust-docs component (e.g. 'rustup component add rust-docs') or set RUST_DOCS_DIR to the rust-docs HTML directory." >&2
 fi

@@ -170,7 +170,12 @@ For each crate, the script SHALL run
 The rust-docs HTML directory (the directory containing `std/`, `core/`,
 `alloc/`, …) SHALL be located from `$RUST_DOCS_DIR` when that variable is set,
 and otherwise from `<sysroot>/share/doc/rust/html`, where `<sysroot>` is the
-output of `rustc --print sysroot`.
+output of `rustc --print sysroot`. The located `std` directory SHALL then be
+resolved through its symlinks, by resolving the `index.html` of the tree, so
+that the directory handed to the scraper is the one the documents really live
+in: a toolchain may expose the docs through a symlink farm, and the scraper
+matches the allowed roots against the resolved path. A tree that holds no
+symlinks SHALL resolve to itself.
 
 #### Scenario: Located via rustc
 
@@ -183,6 +188,13 @@ output of `rustc --print sysroot`.
 - **WHEN** `RUST_DOCS_DIR` is set to a directory containing `std/index.html`
 - **THEN** `std` is indexed from that directory
 
+#### Scenario: Symlink farm
+
+- **WHEN** the located `std` directory holds symlinks into another directory
+  (a toolchain exposing the rust-docs through a symlink farm)
+- **THEN** `std` is indexed from the directory the symlinks resolve to, and
+  that directory is the one the scraper is allowed to access
+
 #### Scenario: Not located
 
 - **WHEN** neither `RUST_DOCS_DIR` nor the rustc sysroot yields a
@@ -193,11 +205,11 @@ output of `rustc --print sysroot`.
 ### Requirement: Standard library indexing
 
 The script SHALL index the Rust standard library under the library name
-`cargo_crates__std` from the located rust-docs `std` directory. The `std`
+`cargo_crates__std` from the located and resolved `std` directory. The `std`
 version SHALL be read from the version span in `std/index.html`. The scrape
 SHALL mirror the per-crate scrape, with
-`DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS` set to the rust-docs
-HTML directory; the already-exists and failed-status rescrape rules SHALL
+`DOCS_MCP_SCRAPER_SECURITY_FILE_ACCESS_ALLOWED_ROOTS` set to that resolved
+`std` directory; the already-exists and failed-status rescrape rules SHALL
 apply. With `--only`, `std` is indexed only when listed.
 
 #### Scenario: Gated by --only
@@ -294,18 +306,19 @@ error.
 
 The top-of-file requirements comment SHALL follow the two-part format
 required by `CONTRIBUTING.md` and SHALL list exactly the commands the script
-actually uses: `du` in the preinstalled part, and `jq`, `cargo`, `rustc`, and
-`docs-mcp-server` in the installed part. The `usage()` text SHALL describe the
-HTML flow (crate directories under `<root>/target/doc/`, version from
-`index.html`), the `std` indexing and `RUST_DOCS_DIR` override, and SHALL NOT
-mention nightly toolchains or JSON output.
+actually uses: `du` and `realpath` in the preinstalled part, and `jq`,
+`cargo`, `rustc`, and `docs-mcp-server` in the installed part. The `usage()`
+text SHALL describe the HTML flow (crate directories under
+`<root>/target/doc/`, version from `index.html`), the `std` indexing and
+`RUST_DOCS_DIR` override, and SHALL NOT mention nightly toolchains or JSON
+output.
 
 #### Scenario: Requirements header matches the script
 
 - **WHEN** the script is read after the change
-- **THEN** its requirements header lists `du`, `jq`, `cargo`, `rustc`, and
-  `docs-mcp-server` (in the two prescribed parts) and lists no other
-  external command
+- **THEN** its requirements header lists `du`, `realpath`, `jq`, `cargo`,
+  `rustc`, and `docs-mcp-server` (in the two prescribed parts) and lists no
+  other external command
 
 #### Scenario: Usage text matches the behavior
 
