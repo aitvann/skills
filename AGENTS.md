@@ -44,6 +44,33 @@ records one piece of operational knowledge about this repository, so that an age
 can act correctly without rediscovering it. Memory must be kept up-to-date with the real state of
 things, and staleness must be avoided.
 
+### Running the test suite
+
+#### When to use
+
+After modifying a script that has a suite under `tests/`, and before committing a change to one.
+The suite is the fast, offline complement to the real-store verifications recorded below: it
+replaces the external commands of the script under test with mocks and runs it inside a temporary
+workspace, so the real `docs_mcp_server` store and the repository's own `target/` are never
+touched.
+
+#### How to use
+
+One runner serves every skill: it discovers `tests/*/test_*.sh` and runs each test as a separate
+subprocess, exiting non-zero when any test fails.
+
+``` sh
+./tests/run_tests.sh                                  # every test of every skill
+./tests/run_tests.sh docs-mcp-server-crates           # one skill
+./tests/run_tests.sh verbosity                        # one test
+./tests/run_tests.sh docs-mcp-server-crates verbosity # one test of one skill
+```
+
+A test may be named with or without the `test_` prefix and the `.sh` suffix. A skill without tests
+has no `tests/<skill>/` directory and contributes nothing to a run. Adding a skill's suite means
+adding its `test_*.sh` files and helpers under `tests/<skill>/`; no runner is added, and helper
+scripts sitting next to the tests are not run as tests, since only the `test_*.sh` glob is.
+
 ### Testing `project-libraries/update-libraries.sh`
 
 #### When to use

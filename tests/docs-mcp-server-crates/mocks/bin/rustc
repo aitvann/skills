@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# rustc — mock of rustc, standing in for the real tool while
+# docs-mcp-server-crates/update-crate-docs.sh is under test.
+#
+# Requirements (external commands):
+#   Preinstalled (present on most Linux/macOS by default):
+#     - (none)
+#   Not preinstalled (must be installed separately):
+#     - (none)
+#
+# The mock answers `--print sysroot` with the path in MOCK_RUSTC_SYSROOT and
+# prints nothing otherwise. It records every invocation; it never reimplements
+# the real tool.
+#
+# MOCK_RUSTC_SYSROOT unset (or empty) is how a toolchain without documentation
+# is simulated: the script under test locates the std docs through
+# `<sysroot>/share/doc/rust/html/std/index.html`, which the mock's sysroot never
+# contains unless the test creates it, so the run takes its "std docs not found"
+# path. Removing rustc from PATH is not how that case is simulated, since the
+# real tool may or may not be installed on the host.
+#
+# Every invocation is appended as one space-joined line to
+# $MOCK_LOG_DIR/rustc.log. Arguments joined by spaces cannot be split back apart
+# again, so paths containing spaces are not representable; the test workspaces
+# come from a mktemp template and never contain spaces.
+#
+# Logging is skipped when MOCK_LOG_DIR is unset or is not a directory, so the
+# mock stays usable for standalone invocations.
+
+set -euo pipefail
+
+log_dir="${MOCK_LOG_DIR:-}"
+
+if [[ -n "$log_dir" && -d "$log_dir" ]]; then
+    printf '%s\n' "$*" >>"$log_dir/rustc.log"
+fi
+
+case " $* " in
+*" --print sysroot "*)
+    printf '%s\n' "${MOCK_RUSTC_SYSROOT:-}"
+    ;;
+esac
+
+exit 0
