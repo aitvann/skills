@@ -1,5 +1,7 @@
 # Libraries of this project whose documentation is indexed into docs_mcp_server.
 # Each entry: name (the library name used for searching), description, url (scraped).
+# Optional: a per-entry scrape-args array and a top-level default-scrape-args array
+# pass extra arguments to `docs-mcp-server scrape` (see update-libraries.sh --help).
 
 [[libraries]]
 name = "dasel"

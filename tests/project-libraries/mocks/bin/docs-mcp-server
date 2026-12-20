@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# docs-mcp-server — mock of the docs-mcp-server CLI, standing in for the real
+# tool while project-libraries/update-libraries.sh is under test.
+#
+# Requirements (external commands):
+#   Preinstalled (present on most Linux/macOS by default):
+#     - cat           (printing the list fixture)
+#   Not preinstalled (must be installed separately):
+#     - (none)
+#
+# The mock serves the two subcommands the script under test uses and nothing
+# else. It records every invocation and replays a configured outcome; it never
+# reimplements the real tool.
+#
+#   list    Prints the indexed-libraries JSON. The JSON is read from
+#           MOCK_DMS_LIST_FILE; an empty list is printed when that variable is
+#           unset or names a missing file.
+#   scrape  Appends its invocation to the log and then replays the configured
+#           outcome for the library it was asked about:
+#             - the library is named in MOCK_DMS_SCRAPE_FAIL: an error on
+#               stderr and exit 1, which the script reports as a scrape
+#               failure;
+#             - otherwise: success, printing a short line unless --quiet is
+#               among the arguments.
+#
+# The scrape log line carries the invocation space-joined plus a trailing
+# `argc=<count>` token: the number of arguments the invocation was given, the
+# subcommand included. The count pins the argument boundaries that a
+# space-joined line cannot show: an argument containing spaces still counts as
+# one argument, so a scrape-args array element handed over as a single
+# argument keeps argc one lower than a space-split one would. Arguments joined
+# by spaces cannot be split back apart again, so the test workspaces come from
+# a mktemp template and never contain spaces.
+#
+# Logging is skipped when MOCK_LOG_DIR is unset or is not a directory, so the
+# mock stays usable for standalone invocations.
+
+set -euo pipefail
+
+log_dir="${MOCK_LOG_DIR:-}"
+
+# Append one space-joined line per invocation to the mock's log.
+log_invocation() {
+    [[ -n "$log_dir" && -d "$log_dir" ]] || return 0
+    printf '%s\n' "$*" >>"$log_dir/docs-mcp-server.log"
+}
+
+# Report whether the given name appears in a comma-separated list.
+in_csv_list() {
+    local csv="$1"
+    shift
+    local name
+    for name in "$@"; do
+        if [[ -n "$csv" && ",$csv," == *",$name,"* ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Report whether the given flag is among the arguments.
+has_flag() {
+    local want="$1"
+    shift
+    local arg
+    for arg in "$@"; do
+        if [[ "$arg" == "$want" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+subcommand="${1:-}"
+
+case "$subcommand" in
+list)
+    log_invocation "$@"
+    list_file="${MOCK_DMS_LIST_FILE:-}"
+    if [[ -n "$list_file" && -f "$list_file" ]]; then
+        cat "$list_file"
+    else
+        printf '[]\n'
+    fi
+    ;;
+scrape)
+    log_invocation "$@" "argc=$#"
+    library="${2:-}"
+    if in_csv_list "${MOCK_DMS_SCRAPE_FAIL:-}" "$library"; then
+        echo "Error: mock scrape failure for ${library}" >&2
+        exit 1
+    fi
+    if ! has_flag --quiet "$@"; then
+        echo "Scraped ${library}"
+    fi
+    ;;
+*)
+    echo "mock docs-mcp-server: unsupported subcommand: ${subcommand:-<none>}" >&2
+    exit 1
+    ;;
+esac

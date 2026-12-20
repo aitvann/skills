@@ -32,7 +32,8 @@ Arguments:
   --
       Delimiter. Everything after it is passed verbatim as extra flags to every
       `docs-mcp-server scrape` invocation (e.g. --replace, --max-pages N,
-      --scope domain).
+      --scope domain). The extra flags are appended after the arguments
+      declared in the TOML file.
   -h, --help
       Show this help and exit.
 
@@ -46,15 +47,32 @@ The TOML file must contain one [[libraries]] table per library:
 docs_mcp_server; `url` is scraped. The file is parsed as TOML by dasel, so
 the full TOML syntax is accepted.
 
+Two optional keys pass extra arguments to `docs-mcp-server scrape`. A
+library table's `scrape-args` are passed to that library's scrape
+invocation, one array element per argument:
+
+  scrape-args = ["--max-depth", "9"]
+
+A top-level `default-scrape-args` key does the same for every library:
+
+  default-scrape-args = ["--max-pages", "8192"]
+
+A library's own `scrape-args` override the file-wide defaults; when a
+library declares none, the defaults apply; when neither is declared, the
+scrape runs with docs-mcp-server's own defaults.
+
 What the script does:
-  1. Parses the TOML file into (name, url) entries, keeping only
-     the entries named by --only when it is given.
+  1. Parses the TOML file into (name, url) entries, keeping only the
+     entries named by --only when it is given.
   2. Lists the libraries already indexed in docs_mcp_server.
   3. For every entry (unless --only is given, in which case every entry is
      scraped unconditionally and docs-mcp-server reports its own state):
        - already indexed and not failed: skipped with a message;
        - indexed with status "failed": rescraped with --replace;
-       - otherwise: scraped with `docs-mcp-server scrape <name> <url>`.
+       - otherwise: scraped with `docs-mcp-server scrape <name> <url>`,
+         followed by --replace when rescraping, the library's scrape-args
+         (or the file-wide default-scrape-args) and the extra flags given
+         after --.
 EOF
 }
 
@@ -120,6 +138,33 @@ mapfile -t entries < <(dasel -i toml -o plain \
     '($root.libraries ?? []).filter(has("url") && has("name")).map(join("\t", [name, url]))...' \
     <"$toml_file")
 
+# The libraries that declare scrape-args, as TSV lines of (name, args), the
+# args tab-joined so that every argument keeps its own field even when it
+# contains spaces. A library whose scrape-args is an empty array yields an
+# empty args field, which still counts as declared: the associative array
+# below tells a declared-empty scrape-args apart from an absent one.
+# shellcheck disable=SC2016 # $root and $this are dasel variables, not shell ones
+lib_args_out=$(dasel -i toml -o plain \
+    '($root.libraries ?? []).filter(has("name") && has("scrape-args")).map(join("\t", [name, join("\t", $this["scrape-args"])]))...' \
+    <"$toml_file")
+declare -A lib_scrape_args=()
+if [[ -n "$lib_args_out" ]]; then
+    while IFS=$'\t' read -r lib_name lib_args; do
+        lib_scrape_args["$lib_name"]="$lib_args"
+    done <<<"$lib_args_out"
+fi
+
+# The file-wide default scrape arguments, one per line of dasel's plain
+# output; empty when the file declares no `default-scrape-args`. A malformed
+# value aborts the run through dasel's own error.
+# shellcheck disable=SC2016 # $root is a dasel variable, not a shell one
+default_args_out=$(dasel -i toml -o plain \
+    '($root["default-scrape-args"] ?? [])...' <"$toml_file")
+default_scrape_args=()
+if [[ -n "$default_args_out" ]]; then
+    mapfile -t default_scrape_args <<<"$default_args_out"
+fi
+
 # Keep only the entries named by --only (comma-separated list)
 if [[ -n "$only_names" ]]; then
     declare -A wanted=()
@@ -181,6 +226,17 @@ for entry in "${entries[@]}"; do
     index=$((index + 1))
     IFS=$'\t' read -r name url <<<"$entry"
 
+    # A library's own scrape-args override the file-wide defaults; a library
+    # declaring none falls back to them, and when neither is declared the
+    # scrape runs with docs-mcp-server's own defaults. A declared-empty
+    # scrape-args counts as declared, so it overrides the defaults with none.
+    scrape_args=()
+    if [[ -n "${lib_scrape_args[$name]+set}" ]]; then
+        IFS=$'\t' read -ra scrape_args <<<"${lib_scrape_args[$name]}"
+    elif ((${#default_scrape_args[@]} > 0)); then
+        scrape_args=("${default_scrape_args[@]}")
+    fi
+
     # With --only, the scrape is run unconditionally, so that docs-mcp-server
     # itself reports the state of the library (e.g. "Already scraped") rather
     # than the script skipping it.
@@ -200,7 +256,7 @@ for entry in "${entries[@]}"; do
         say "[$index/$total] Scraping $name"
     fi
 
-    if ! docs-mcp-server scrape "$name" "$url" "${rescrape_flags[@]}" "${extra_flags[@]}"; then
+    if ! docs-mcp-server scrape "$name" "$url" "${rescrape_flags[@]}" "${scrape_args[@]}" "${extra_flags[@]}"; then
         echo "Error: failed to scrape $name" >&2
         failed=$((failed + 1))
     fi
