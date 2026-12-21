@@ -18,10 +18,12 @@
 #     and the run continues;
 #   - std is indexed only when it is among the listed names, since it is not a
 #     crate directory under target/doc/ and would otherwise be indexed whatever
-#     the filter said.
+#     the filter said;
+#   - a crate whose indexed status is "failed" is not rescraped with --replace
+#     when --only is given, since --only does not assume --replace.
 #
 # Note that --only turns std indexing off unless "std" is listed, which is what
-# the last two scenarios below pin.
+# the std scenarios below pin.
 
 set -euo pipefail
 
@@ -100,5 +102,17 @@ run_script --skip-build -v --only tokio,std
 assert_exit 0 "the run with std in the list succeeds"
 assert_log_contains "$mock_log_dir/docs-mcp-server.log" '^scrape cargo_crates__std ' \
     "std is indexed when it is among the listed names"
+
+# --- --only does not assume --replace for a failed crate -------------------
+
+setup_workspace
+add_crate tokio 1.40.0 2048
+set_indexed tokio 1.40.0 failed
+run_script --skip-build -v --only tokio
+assert_exit 0 "the --only run succeeds"
+assert_log_contains "$mock_log_dir/docs-mcp-server.log" '^scrape cargo_crates__tokio ' \
+    "the listed crate is scraped"
+assert_not_contains "$(cat "$mock_log_dir/docs-mcp-server.log")" "--replace" \
+    "--only does not add --replace even when the indexed status is failed"
 
 finish

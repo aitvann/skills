@@ -306,9 +306,12 @@ scrape_library() {
     fi
 
     # A version whose indexed status is "failed" is rescraped with --replace,
-    # and the reason for the rescrape is printed.
+    # and the reason for the rescrape is printed. This only happens without
+    # --only: with --only, --replace is not assumed (see the --only help), so a
+    # failed status does not trigger a rescrape.
     local rescrape_flags=()
-    if is_indexed "cargo_crates__${lib_name}:${version}" &&
+    if [[ -z "$only_names" ]] &&
+        is_indexed "cargo_crates__${lib_name}:${version}" &&
         [[ "${indexed_status[cargo_crates__${lib_name}:${version}]}" == "failed" ]]; then
         rescrape_flags=(--replace)
         if [[ "$verbose" -ge 1 ]]; then

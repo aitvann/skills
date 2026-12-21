@@ -247,9 +247,11 @@ for entry in "${entries[@]}"; do
     fi
 
     # A library whose indexed status is "failed" is rescraped with --replace,
-    # and the reason for the rescrape is printed.
+    # and the reason for the rescrape is printed. This only happens without
+    # --only: with --only, --replace is not assumed, so a failed status does
+    # not trigger a rescrape.
     rescrape_flags=()
-    if is_in "$name" "$failed_names"; then
+    if [[ -z "$only_names" ]] && is_in "$name" "$failed_names"; then
         rescrape_flags=(--replace)
         say "[$index/$total] Scraping $name, the indexed status is \"failed\""
     else

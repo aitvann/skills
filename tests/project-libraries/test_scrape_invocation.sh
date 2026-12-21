@@ -18,7 +18,9 @@
 #   - --only selects the library to scrape, and the selection does not change
 #     the arguments handed to it;
 #   - an already-indexed library is skipped, so no scrape invocation is made
-#     for it at all.
+#     for it at all;
+#   - --only does not add --replace to a failed library, since --only does not
+#     assume --replace.
 
 set -euo pipefail
 
@@ -98,5 +100,22 @@ assert_contains "$script_stdout" "react is already indexed, skipping" \
     "the indexed library is reported as skipped"
 assert_not_contains "$(cat "$mock_log_dir/docs-mcp-server.log")" "scrape react" \
     "no scrape invocation is made for an already-indexed library"
+
+# --- --only does not add --replace for a failed library --------------------
+
+setup_workspace
+set_indexed react failed
+toml=$(write_toml libs.toml '
+[[libraries]]
+name = "react"
+url = "https://react.dev/reference/react"
+')
+run_script "$toml" --only react
+assert_exit 0 "the run succeeds"
+assert_log_contains "$mock_log_dir/docs-mcp-server.log" \
+    '^scrape react https://react\.dev/reference/react argc=3$' \
+    "the failed library is scraped without --replace under --only"
+assert_not_contains "$(cat "$mock_log_dir/docs-mcp-server.log")" "--replace" \
+    "--only does not add --replace even when the indexed status is failed"
 
 finish
