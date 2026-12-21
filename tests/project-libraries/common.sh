@@ -24,7 +24,8 @@
 #   skill_dir   tests/project-libraries/
 #   mocks_bin   tests/project-libraries/mocks/bin/
 #   repo_root   the repository root
-#   script_under_test   project-libraries/update-libraries.sh
+#   script_under_test   the script under test: project-libraries/update-libraries.sh
+#                       by default, repointed by use_script
 #
 # What it provides:
 #
@@ -42,6 +43,10 @@
 #                                (default "indexed").
 #   set_scrape_fail <name>       configure the docs-mcp-server mock to fail
 #                                the scrape of a library.
+#   use_script <name>            point the suite at another script of this skill,
+#                                named without its .sh suffix. The default is
+#                                update-libraries.sh, so a test naming no script
+#                                exercises that one.
 #   run_script <args...>         run the script under test inside the workspace,
 #                                capturing stdout, stderr and the exit code into
 #                                script_stdout, script_stderr, script_output and
@@ -199,6 +204,21 @@ set_scrape_fail() {
 }
 
 # --- running the script under test ---------------------------------------
+
+# Point the suite at another script of this skill. The suite covers more than one
+# script, and naming the target here keeps run_script's contract unchanged: it
+# always runs whatever script_under_test holds. A name matching no script is
+# reported at once, in the same spirit as the dasel check above, instead of
+# surfacing as an obscure exit 127 from every run.
+#   $1  script name, without the .sh suffix
+use_script() {
+    local candidate="$repo_root/project-libraries/$1.sh"
+    if [[ ! -f "$candidate" ]]; then
+        echo "common.sh: no such script of this skill: $1" >&2
+        exit 1
+    fi
+    script_under_test="$candidate"
+}
 
 # Run the script under test inside the workspace, capturing its stdout, stderr
 # and exit code. Always returns zero, so a failing run under test does not

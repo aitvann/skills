@@ -41,11 +41,14 @@ The TOML file must contain one [[libraries]] table per library:
 
   [[libraries]]
   name = "react"
+  description = "React JavaScript library"
   url = "https://react.dev/reference/react"
 
 `name` is the library name under which the documentation is indexed in
-docs_mcp_server; `url` is scraped. The file is parsed as TOML by dasel, so
-the full TOML syntax is accepted.
+docs_mcp_server; `url` is scraped; `description` is not read by this script at
+all — list-libraries.sh renders it into the markdown document an agent reads to
+choose a library, and it may span several lines there. The file is parsed as TOML
+by dasel, so the full TOML syntax is accepted.
 
 Two optional keys pass extra arguments to `docs-mcp-server scrape`. A
 library table's `scrape-args` are passed to that library's scrape
