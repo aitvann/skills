@@ -1,33 +1,31 @@
 ---
 description: |
-  How to find the API documentation of the project's third-party libraries in the docs_mcp_server
-  document store. The skill's list-libraries.sh script prints the libraries and their descriptions.
-  Intended for use whenever the API documentation of a third-party library is needed.
+  How to find the documentation and API relevant to this project. A MUST READ to get the full
+  picture.
 name: project-libraries
 ---
 
 `docs_mcp_server` MCP is the tool for accessing documentation of third-party libraries used in
 this project. This skill describes how to find the relevant documentation.
 
-## Finding Relevant Documentation
+## Exploring Available Libraries
 
-The libraries of the project are listed in `docs-mcp-server-libraries.toml` at the project root.
-Every entry carries the library's `name`, a `description` and the documentation `url`.
-
-The listing of those libraries is obtained by running the skill's script and reading its output:
+The following command is mandatory to run:
 
 ``` sh
 ./list-libraries.sh
 ```
 
-The script prints a markdown document — a title, then one `## <name>` section per library with its
-description underneath — and writes no file. It reads `docs-mcp-server-libraries.toml` from the
-current directory, so it is run from the project root. The document carries no instructions of its
-own, which leaves the guidance below as the only copy.
+The script prints a markdown document, the document must be read in full, truncation must be
+avoided. The document provides further instructions, the instructions SHALL be followed exactly.
+Work on the project performed with the command's output unread is incomplete work.
 
-A library's documentation is indexed under its `name` (e.g. the entry `name = "react"` is indexed
-as `react`); that name must be used when querying `docs_mcp_server` for a library's documentation.
+## Understanding The Output
 
-Documentation for a needed library that is still missing from `docs_mcp_server` must be reported
-to the user immediately.
+Each section is a library indexed inside `docs_mcp_server`. Description contains non-exhausting
+list of topics that could be found it the library. A library's contents are indexed under its
+`name` (e.g. the section `## react` is indexed as `react`); that name must be used when querying
+`docs_mcp_server` for a library's documentation.
 
+A library listed in the document that is still missing from `docs_mcp_server` must be reported to
+the user immediately.
