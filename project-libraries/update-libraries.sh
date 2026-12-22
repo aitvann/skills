@@ -27,8 +27,9 @@ Arguments:
   --only name1,name2,...
       Comma-separated list of library names. Only the listed libraries are
       processed; every other entry of the TOML file is ignored. The listed
-      libraries are scraped unconditionally, so docs-mcp-server reports their
-      own state (e.g. "Already scraped") instead of the script skipping them.
+      libraries are scraped unconditionally, whatever their `enable` flag,
+      so docs-mcp-server reports their own state (e.g. "Already scraped")
+      instead of the script skipping them.
   --
       Delimiter. Everything after it is passed verbatim as extra flags to every
       `docs-mcp-server scrape` invocation (e.g. --replace, --max-pages N,
@@ -50,6 +51,12 @@ all — list-libraries.sh renders it into the markdown document an agent reads t
 choose a library, and it may span several lines there. The file is parsed as TOML
 by dasel, so the full TOML syntax is accepted.
 
+A library table's `enable` key is a boolean deciding whether the library is
+processed at all. It defaults to true: a library declaring none, or declaring
+`enable = true`, is indexed as usual. A library declaring `enable = false` is
+skipped, unless --only names it — a name given to --only is processed whatever
+its `enable` flag. A non-boolean value aborts the run through dasel's own error.
+
 Two optional keys pass extra arguments to `docs-mcp-server scrape`. A
 library table's `scrape-args` are passed to that library's scrape
 invocation, one array element per argument:
@@ -68,8 +75,10 @@ What the script does:
   1. Parses the TOML file into (name, url) entries, keeping only the
      entries named by --only when it is given.
   2. Lists the libraries already indexed in docs_mcp_server.
-  3. For every entry (unless --only is given, in which case every entry is
-     scraped unconditionally and docs-mcp-server reports its own state):
+  3. For every entry (unless --only is given, in which case every listed
+     entry is scraped unconditionally, whatever its `enable` flag, and
+     docs-mcp-server reports its own state):
+       - enable = false and not named by --only: skipped with a message;
        - already indexed and not failed: skipped with a message;
        - indexed with status "failed": rescraped with --replace;
        - otherwise: scraped with `docs-mcp-server scrape <name> <url>`,
@@ -140,6 +149,21 @@ say() {
 mapfile -t entries < <(dasel -i toml -o plain \
     '($root.libraries ?? []).filter(has("url") && has("name")).map(join("\t", [name, url]))...' \
     <"$toml_file")
+
+# The names of the libraries that declare `enable = false`, one per line of
+# dasel's plain output. The flag defaults to true, so a library declaring none
+# is indexed as usual; a non-boolean value aborts the run through dasel's own
+# error, as every other malformed value in the file does.
+# shellcheck disable=SC2016 # $root and $this are dasel variables, not shell ones
+disabled_out=$(dasel -i toml -o plain \
+    '($root.libraries ?? []).filter(has("name")).filter(($this.enable ?? true) == false).map(name)...' \
+    <"$toml_file")
+declare -A disabled=()
+if [[ -n "$disabled_out" ]]; then
+    while IFS= read -r disabled_name; do
+        disabled["$disabled_name"]=1
+    done <<<"$disabled_out"
+fi
 
 # The libraries that declare scrape-args, as TSV lines of (name, args), the
 # args tab-joined so that every argument keeps its own field even when it
@@ -228,6 +252,15 @@ index=0
 for entry in "${entries[@]}"; do
     index=$((index + 1))
     IFS=$'\t' read -r name url <<<"$entry"
+
+    # A library declaring enable = false is skipped, unless --only names it:
+    # a name given to --only is processed whatever its enable flag. The check
+    # comes before the indexed-state check, so a disabled library reports the
+    # disable rather than its indexed state.
+    if [[ -z "$only_names" ]] && [[ -n "${disabled[$name]:-}" ]]; then
+        say "[$index/$total] $name is disabled (enable = false), skipping"
+        continue
+    fi
 
     # A library's own scrape-args override the file-wide defaults; a library
     # declaring none falls back to them, and when neither is declared the
