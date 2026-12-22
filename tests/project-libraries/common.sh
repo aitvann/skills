@@ -43,6 +43,12 @@
 #                                (default "indexed").
 #   set_scrape_fail <name>       configure the docs-mcp-server mock to fail
 #                                the scrape of a library.
+#   make_subdir <path>           create a directory inside the workspace and
+#                                echo its path. A script that locates its input
+#                                by walking up from the current directory is
+#                                exercised from a directory that is not the
+#                                workspace root, and the workspace path stays
+#                                owned by this library.
 #   use_script <name>            point the suite at another script of this skill,
 #                                named without its .sh suffix. The default is
 #                                update-libraries.sh, so a test naming no script
@@ -52,6 +58,12 @@
 #                                script_stdout, script_stderr, script_output and
 #                                script_exit. It always returns zero, so a
 #                                failing run under test does not abort the test.
+#   run_script_from <dir> <args...>
+#                                the same run from a directory of the caller's
+#                                choosing. A script that locates its input by
+#                                walking up from the current directory needs a
+#                                directory other than the workspace root to be
+#                                worth testing.
 #
 # The assertion helpers record a failure instead of aborting, so one run reports
 # every broken expectation:
@@ -172,6 +184,14 @@ write_toml() {
     printf '%s\n' "$path"
 }
 
+# Create a directory inside the workspace and echo its path.
+#   $1  directory path, relative to the workspace
+make_subdir() {
+    local path="$workspace/$1"
+    mkdir -p "$path"
+    printf '%s\n' "$path"
+}
+
 # Append a library to the indexed-list fixture, in the JSON shape the script
 # under test reads from `docs-mcp-server list`. The fixture is only ever built
 # by this function, so appending is a matter of inserting before the closing
@@ -220,11 +240,14 @@ use_script() {
     script_under_test="$candidate"
 }
 
-# Run the script under test inside the workspace, capturing its stdout, stderr
-# and exit code. Always returns zero, so a failing run under test does not
-# abort the test that expects the failure.
+# Run the script under test from a directory, capturing its stdout, stderr and
+# exit code. Always returns zero, so a failing run under test does not abort the
+# test that expects the failure.
+#   $1  the directory the script runs from
 #   $@  arguments handed to the script under test
-run_script() {
+run_script_from() {
+    local run_dir="$1"
+    shift
     local stdout_file stderr_file
     stdout_file="$(mktemp /tmp/project-libraries-test-stdout-XXXXXX)"
     stderr_file="$(mktemp /tmp/project-libraries-test-stderr-XXXXXX)"
@@ -233,7 +256,7 @@ run_script() {
 
     script_exit=0
     (
-        cd "$workspace"
+        cd "$run_dir"
         "$script_under_test" "$@"
     ) >"$stdout_file" 2>"$stderr_file" || script_exit=$?
 
@@ -245,6 +268,13 @@ run_script() {
     # shellcheck disable=SC2034
     script_output="$(cat "$stdout_file" "$stderr_file")"
     return 0
+}
+
+# Run the script under test inside the workspace. The capture is run_script_from's;
+# the workspace is the directory the script runs from.
+#   $@  arguments handed to the script under test
+run_script() {
+    run_script_from "$workspace" "$@"
 }
 
 # --- assertions ----------------------------------------------------------

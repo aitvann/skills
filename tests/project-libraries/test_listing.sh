@@ -21,6 +21,9 @@
 #   - an inventory holding no library prints the title and the
 #     "No libraries available" line, and exits successfully;
 #   - unusable input fails loudly, with no partial document printed;
+#   - with no argument the inventory is located by walking up from the current
+#     directory, by its exact name rather than by a *.toml glob, and a search
+#     that finds nothing reports the search;
 #   - --help prints a usage message and exits successfully.
 #
 # The script under test reaches no external command beyond dasel, which the suite
@@ -187,6 +190,84 @@ immediately.
 
 No libraries available' \
     "an empty inventory states that no libraries are available, guidance and all"
+
+# --- the inventory is located by walking up --------------------------------
+
+# With no argument the script searches upwards from the current directory, so it
+# runs from anywhere inside the project rather than only from its root.
+setup_workspace
+write_toml docs-mcp-server-libraries.toml '
+[[libraries]]
+name = "react"
+description = "The React library"
+url = "https://react.dev/reference/react"
+'
+nested=$(make_subdir nested/deeper)
+run_script_from "$nested"
+assert_exit 0 "a run from a nested directory succeeds"
+assert_contains "$script_output" "## react" \
+    "the inventory is found by walking up to the directory holding it"
+
+# A root marker does not end the search. A nested repository or a vendored
+# checkout must not stop the walk from reaching the inventory above it.
+setup_workspace
+write_toml docs-mcp-server-libraries.toml '
+[[libraries]]
+name = "react"
+description = "The React library"
+url = "https://react.dev/reference/react"
+'
+project=$(make_subdir project)
+touch "$project/.git"
+run_script_from "$project"
+assert_exit 0 "a directory holding a marker still walks up"
+assert_contains "$script_output" "## react" "the marker does not end the search"
+
+# The name is matched exactly. A Cargo.toml beside the inventory parses as TOML
+# and holds no libraries section, so a glob would print an empty document as
+# though the project declared none.
+setup_workspace
+write_toml docs-mcp-server-libraries.toml '
+[[libraries]]
+name = "react"
+description = "The React library"
+url = "https://react.dev/reference/react"
+'
+write_toml Cargo.toml '# a rust workspace'
+run_script
+assert_exit 0 "the run succeeds"
+assert_contains "$script_output" "## react" \
+    "the inventory is read, not the Cargo.toml beside it"
+
+# An explicit path names one file and is used as written: searching upwards from
+# it would substitute a different project's inventory for the one asked for.
+setup_workspace
+write_toml docs-mcp-server-libraries.toml '
+[[libraries]]
+name = "stray"
+description = "Another project entirely"
+url = "https://example.com/"
+'
+project=$(make_subdir project)
+write_toml project/asked.toml '
+[[libraries]]
+name = "react"
+description = "The React library"
+url = "https://react.dev/reference/react"
+'
+run_script_from "$project" asked.toml
+assert_exit 0 "the explicit path is used"
+assert_contains "$script_output" "## react" "the named file is the one printed"
+assert_not_contains "$script_output" "stray" \
+    "the inventory found by walking up is not substituted"
+
+# A search that finds nothing reports the search, rather than naming a file that
+# was never located.
+setup_workspace
+run_script
+assert_exit 1 "a run that finds no inventory fails"
+assert_contains "$script_stderr" "no docs-mcp-server-libraries.toml found" \
+    "the error names the search that came up empty"
 
 # --- unusable input fails loudly -------------------------------------------
 
