@@ -10,6 +10,8 @@
 #
 # Covers the document the script prints:
 #
+#   - the guidance on querying docs_mcp_server is printed between the title and
+#     the sections, and is printed for an empty inventory too;
 #   - a multiline description's lines survive into the document, and the newline a
 #     multiline string keeps before its closing delimiter does not pile up blank
 #     lines before the following heading;
@@ -32,6 +34,41 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/common.sh"
 
 use_script list-libraries
+
+# --- the guidance frames the document -------------------------------------
+
+setup_workspace
+toml=$(write_toml libs.toml '
+[[libraries]]
+name = "react"
+description = "The React library"
+url = "https://react.dev/reference/react"
+')
+run_script "$toml"
+assert_exit 0 "the run succeeds"
+# The guidance is the skill's former "Understanding The Output" section, moved
+# here so that the guidance and the inventory it describes are printed together.
+# Each sentence earns its place: the indexing name is what a query is made with,
+# the description caveat stops a reader treating the list as complete, and the
+# reporting rule covers the library the document does not list.
+assert_contains "$script_output" \
+    'Libraries are indexed inside `docs_mcp_server` under their `name`' \
+    "the guidance names the library's indexing key"
+assert_contains "$script_output" \
+    'that name must be used when querying' \
+    "the guidance ties a query to that name"
+assert_contains "$script_output" \
+    'non-exhaustive list of topics' \
+    "the guidance marks a description as non-exhaustive"
+assert_contains "$script_output" \
+    'must be reported to the user' \
+    "the guidance requires a missing library to be reported"
+# The guidance precedes the sections, so a reader meets the rules before the list.
+assert_contains "$script_output" \
+    'immediately.
+
+## react' \
+    "the guidance is printed before the first section"
 
 # --- a multiline description survives, with no extra blank line ------------
 
@@ -58,6 +95,13 @@ assert_exit 0 "the run succeeds"
 assert_eq "$script_output" \
     '# Resources Relevant To This Project
 
+Libraries are indexed inside `docs_mcp_server` under their `name` — the section
+`## react` is indexed as `react` — and that name must be used when querying
+`docs_mcp_server` for the documentation of that library. The text under a heading is
+a non-exhaustive list of topics found in that library. Documentation for a needed
+library that is still missing from `docs_mcp_server` must be reported to the user
+immediately.
+
 ## react
 
 Hooks into the reconciler
@@ -66,7 +110,7 @@ for fine-grained control
 ## vue
 
 The progressive framework' \
-    "the document is the title followed by one section per library"
+    "the document is the title, the guidance and one section per library"
 
 # --- an entry with no description is a bare heading ------------------------
 
@@ -134,8 +178,15 @@ assert_exit 0 "the run succeeds"
 assert_eq "$script_output" \
     '# Resources Relevant To This Project
 
+Libraries are indexed inside `docs_mcp_server` under their `name` — the section
+`## react` is indexed as `react` — and that name must be used when querying
+`docs_mcp_server` for the documentation of that library. The text under a heading is
+a non-exhaustive list of topics found in that library. Documentation for a needed
+library that is still missing from `docs_mcp_server` must be reported to the user
+immediately.
+
 No libraries available' \
-    "an empty inventory states that no libraries are available"
+    "an empty inventory states that no libraries are available, guidance and all"
 
 # --- unusable input fails loudly -------------------------------------------
 

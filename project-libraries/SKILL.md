@@ -16,16 +16,7 @@ The following command is mandatory to run:
 ./list-libraries.sh
 ```
 
-The script prints a markdown document, the document must be read in full, truncation must be
-avoided. The document provides further instructions, the instructions SHALL be followed exactly.
-Work on the project performed with the command's output unread is incomplete work.
-
-## Understanding The Output
-
-Each section is a library indexed inside `docs_mcp_server`. Description contains non-exhausting
-list of topics that could be found it the library. A library's contents are indexed under its
-`name` (e.g. the section `## react` is indexed as `react`); that name must be used when querying
-`docs_mcp_server` for a library's documentation.
-
-A library listed in the document that is still missing from `docs_mcp_server` must be reported to
-the user immediately.
+The script prints a markdown document, the document must be read in full, truncation or
+redirection must be avoided. The document provides further instructions, the instructions SHALL be
+followed exactly. Work on the project performed with the command's output unread is incomplete
+work.
