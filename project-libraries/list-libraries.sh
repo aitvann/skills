@@ -85,10 +85,13 @@ an empty document.
 
 The document opens with a title, then the guidance on using it, and then one
 `## <name>` section per library that declares a name, its description
-underneath. A library's `url` and `scrape-args` are left out: they are what
-update-libraries.sh scrapes with, and they tell a reader choosing a library
-nothing. An inventory holding no library prints a line saying so rather than a
-bare title.
+underneath. A library declaring `hide = true` is left out of the document; the
+flag defaults to false, so a library declaring none is listed as usual. A
+library's `url`, `scrape-args` and `enable` are left out: they are what
+update-libraries.sh works with — it scrapes with the first two and decides
+whether to index the library with the last — and they tell a reader choosing a
+library nothing. An inventory listing no library — none declared, or all
+hidden — prints a line saying so rather than a bare title.
 
 The guidance is printed by the script rather than kept in the project-libraries
 skill, so that the guidance and the inventory it describes are produced together
@@ -138,6 +141,11 @@ fi
 # Each piece earns its place:
 #
 #   filter(has("name"))    a name is the only key a reader can act on
+#   ($this.hide ?? false) == false
+#                          a library declaring hide = true is left out of the
+#                          document; the flag defaults to false, and a
+#                          non-boolean value aborts the run through dasel's
+#                          own error
 #   "## " + name           the heading; + concatenates strings
 #   description ?? ""      a missing description is a hard error in dasel, not a null
 #   .trim()                drops the newline a multiline string keeps before its
@@ -150,6 +158,7 @@ fi
 # shellcheck disable=SC2016 # $root, $this and $acc are dasel variables, not shell ones
 listing_query='join("\n\n", ($root.libraries ?? [])
   .filter(has("name"))
+  .filter(($this.hide ?? false) == false)
   .reduce(join("\n\n", ["## " + name, (description ?? "").trim()]
                        .filter($this != "")),
           "", $acc == "" ? $this : $acc + "\n\n" + $this)'
